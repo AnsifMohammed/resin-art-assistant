@@ -124,6 +124,7 @@ describe("GET /customers", () => {
       conversationState: "ai_active",
       lastMessageAt: created.toISOString(),
       ordersCount: 2,
+      contactType: "customer",
       totalSpend: 2400.5,
       lastOrderAt: created.toISOString(),
       segments: ["previous_buyers", "repeat_buyers", "inactive"],

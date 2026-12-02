@@ -13,6 +13,7 @@ import { checkAndRefreshInstagramTokens } from "./jobs/refreshTokens.ts";
 import { sendBroadcastJob, type SendBroadcastParams } from "./jobs/sendBroadcast.ts";
 import { checkAndSendReminders } from "./jobs/sendReminder.ts";
 import { processIgCommentJob, type ProcessIgCommentParams } from "./jobs/processIgComment.ts";
+import { runPeriodicDigest } from "./jobs/periodicDigest.ts";
 
 export async function startWorkers(): Promise<void> {
   const queue = await initQueue();
@@ -90,6 +91,12 @@ export async function startWorkers(): Promise<void> {
         }
       },
     );
+
+    // 6. Periodic activity digest alert (every 4 hours)
+    await boss.schedule(QUEUES.periodicDigest, "0 */4 * * *");
+    await boss.work(QUEUES.periodicDigest, async () => {
+      await runPeriodicDigest(4);
+    });
 
     logger.info("All pg-boss background workers registered");
   } catch (err) {

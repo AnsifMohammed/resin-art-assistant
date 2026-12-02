@@ -16,6 +16,8 @@ import {
   sendCatalogue,
   resolveConversation,
   resumeConversation,
+  summarizeConversation,
+  updateConversationTag,
 } from "../api/conversations.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
 import type {
@@ -46,6 +48,7 @@ export interface ConversationFilters {
   state?: ConvState | undefined;
   tag?: ConvTag | undefined;
   channel?: ChannelType | undefined;
+  type?: "all" | "customer" | "lead" | "follow_up" | undefined;
   /** Free-text search (trimmed; empty is ignored). */
   search?: string | undefined;
   /** Only conversations with unread customer messages. */
@@ -61,6 +64,7 @@ export function useInfiniteConversations(filters: ConversationFilters) {
   if (filters.state) params.state = filters.state;
   if (filters.tag) params.tag = filters.tag;
   if (filters.channel) params.channel = filters.channel;
+  if (filters.type) params.type = filters.type;
   const search = filters.search?.trim().slice(0, 100);
   if (search) params.search = search;
   if (filters.unread) params.unread = "true";
@@ -216,6 +220,34 @@ export function usePauseConversation(conversationId: string) {
 /** Admin only: POST /conversations/:id/resume (hand back to the AI). */
 export function useResumeConversation(conversationId: string) {
   return useStateChange(conversationId, resumeConversation);
+}
+
+/** PATCH /conversations/:id/tag — update category tag */
+export function useUpdateConversationTag(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tag: ConvTag | null) => updateConversationTag(conversationId, tag),
+    onSuccess: (res) => {
+      qc.setQueryData<ConversationDetailResponse>(queryKeys.conversations.detail(conversationId), (prev) =>
+        prev ? { conversation: { ...prev.conversation, tag: res.conversation.tag } } : prev,
+      );
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations.lists() });
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations.detail(conversationId) });
+    },
+  });
+}
+
+/** POST /conversations/:id/summarize — generate & cache AI summary */
+export function useSummarizeConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) => summarizeConversation(conversationId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations.lists() });
+    },
+  });
 }
 
 /** Append a live (realtime) message to a cached thread. No-op if the thread isn't cached or already has it. */

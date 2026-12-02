@@ -47,3 +47,11 @@ export const resumeConversation = (id: string) =>
 /** POST /conversations/:id/resolve — returns the conversation to ai_active */
 export const resolveConversation = (id: string) =>
   api.post<ResolveResponse>(`/conversations/${enc(id)}/resolve`);
+
+/** PATCH /conversations/:id/tag — update category tag (follow_up, new_lead, custom_order, etc.) */
+export const updateConversationTag = (id: string, tag: string | null) =>
+  api.patch<ConversationStateResponse>(`/conversations/${enc(id)}/tag`, { tag });
+
+/** POST /conversations/:id/summarize — generate & cache AI conversation summary */
+export const summarizeConversation = (id: string) =>
+  api.post<{ summary: string }>(`/conversations/${enc(id)}/summarize`);

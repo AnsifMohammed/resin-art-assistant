@@ -1043,6 +1043,7 @@ function CustomerKpiRibbon({
 export default function Customers() {
   const navigate = useNavigate();
   const [segment, setSegment] = useState<Segment>("all");
+  const [contactTypeFilter, setContactTypeFilter] = useState<"all" | "customer" | "lead">("all");
   const [searchInput, setSearchInput] = useState("");
   const [language, setLanguage] = useState("");
   const [channel, setChannel] = useState<ChannelType | "">("");
@@ -1068,7 +1069,7 @@ export default function Customers() {
   const search = useDebounced(searchInput.trim(), SEARCH_DEBOUNCE_MS);
 
   // Changing any filter swaps the query key, so the infinite list restarts from page 1.
-  const params: Omit<CustomerListParams, "page" | "limit"> = { segment, sort };
+  const params: Omit<CustomerListParams, "page" | "limit"> = { segment, type: contactTypeFilter, sort };
   if (search) params.search = search.slice(0, 100);
   if (language) params.language = language;
   if (channel) params.channel = channel;
@@ -1345,6 +1346,29 @@ export default function Customers() {
 
         {/* View Mode Toggle & Total Counter */}
         <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center rounded-lg border border-border bg-surface p-0.5 text-11 font-medium">
+            {(
+              [
+                { id: "all", label: "All", count: counts?.all },
+                { id: "customer", label: "Customers", count: counts?.previous_buyers },
+                { id: "lead", label: "Leads", count: counts?.never_ordered },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setContactTypeFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  contactTypeFilter === tab.id
+                    ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                {tab.label}
+                {tab.count !== undefined ? ` (${tab.count})` : ""}
+              </button>
+            ))}
+          </div>
           {query.isSuccess && total > 0 && (
             <span className="hidden sm:inline-block text-11 text-text-muted tabular-nums" aria-live="polite">
               Showing {customers.length} of {total}

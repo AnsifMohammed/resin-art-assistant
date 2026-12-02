@@ -167,6 +167,8 @@ export const conversations = pgTable("conversations", {
   windowClosesAt: timestamp("window_closes_at"),       // 24h after lastCustomerMessageAt
   lastMessageAt: timestamp("last_message_at"),         // any direction; inbox sort key
   adminLastReadAt: timestamp("admin_last_read_at"),    // unread = customer message after this
+  aiSummary: text("ai_summary"),                       // cached AI conversation summary for hover tooltip
+  aiSummaryUpdatedAt: timestamp("ai_summary_updated_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -354,6 +356,12 @@ export const orders = pgTable("orders", {
   customerEmail: text("customer_email"),
   channel: text("channel").notNull().default("whatsapp"),
   status: orderStatusEnum("status").notNull().default("pending"),
+  fulfillmentType: text("fulfillment_type").notNull().default("delivery"), // "pickup" | "delivery"
+  invoiceType: text("invoice_type").notNull().default("normal"),         // "gst" | "normal"
+  customerGstin: text("customer_gstin"),
+  gstRate: integer("gst_rate").notNull().default(0),
+  gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+  conversationId: text("conversation_id"),
   subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
   deliveryCharge: numeric("delivery_charge", { precision: 12, scale: 2 }).notNull().default("0"),
   discountAmount: numeric("discount_amount", { precision: 12, scale: 2 }).notNull().default("0"),

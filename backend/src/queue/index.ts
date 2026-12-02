@@ -12,6 +12,7 @@ export const QUEUES = {
   dispatchBroadcasts: "dispatch-broadcasts",
   sendBroadcast: "send-broadcast",
   processIgComment: "process-ig-comment",
+  periodicDigest: "periodic-digest",
 } as const;
 
 /** Seconds to wait after the first message of a burst before running the AI (message batching). */

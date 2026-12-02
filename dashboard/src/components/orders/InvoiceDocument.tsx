@@ -7,6 +7,7 @@ interface InvoiceDocumentProps {
   order: DbOrder;
   businessName: string;
   upiId: string;
+  invoiceMode?: "gst" | "normal";
 }
 
 const C = {
@@ -455,16 +456,23 @@ function ItemRow({ item, index }: { item: DbOrderItem; index: number }) {
   );
 }
 
-export function InvoiceDocument({ order, businessName, upiId }: InvoiceDocumentProps) {
+export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: InvoiceDocumentProps) {
   const subtotal    = Number(order.subtotal ?? 0);
   const delivery    = Number(order.deliveryCharge ?? 0);
   const discount    = Number(order.discountAmount ?? 0);
+  const gstAmount   = Number(order.gstAmount ?? 0);
+  const gstRate     = Number(order.gstRate ?? 0);
   const totalAmount = Number(order.totalAmount ?? 0);
   const totalPaid   = order.paymentSummary?.totalPaid ?? 0;
   const balanceDue  = order.paymentSummary?.balanceDue ?? Math.max(0, totalAmount - totalPaid);
   const fullyPaid   = balanceDue === 0 && totalPaid > 0;
+  const isGst       = fullyPaid && (invoiceMode ?? order.invoiceType) === "gst";
+  const docTitle    = !fullyPaid ? "PURCHASE ORDER" : isGst ? "TAX INVOICE" : "INVOICE";
+  const docLabel    = !fullyPaid ? "PURCHASE ORDER DETAILS" : isGst ? "GST INVOICE DETAILS" : "INVOICE DETAILS";
+  const docNoLabel  = !fullyPaid ? "PO No" : "Invoice No";
   const dateStr     = dayjs(order.createdAt).format("DD MMM YYYY");
   const channel     = order.channel === "instagram" ? "Instagram" : "WhatsApp";
+  const fulfillment = order.fulfillmentType === "pickup" ? "Studio Pickup" : "Delivery";
 
   const statusDelivered = order.status === "delivered";
 
@@ -483,7 +491,7 @@ export function InvoiceDocument({ order, businessName, upiId }: InvoiceDocumentP
             </View>
           </View>
           <View style={styles.headerRight}>
-            <Text style={styles.invoiceWord}>INVOICE</Text>
+            <Text style={[styles.invoiceWord, !fullyPaid ? { fontSize: 22 } : {}]}>{docTitle}</Text>
             <Text style={styles.invoiceNum}>#{order.orderNo}</Text>
             <Text style={styles.invoiceDate}>{dateStr}</Text>
           </View>
@@ -503,15 +511,22 @@ export function InvoiceDocument({ order, businessName, upiId }: InvoiceDocumentP
             {order.customerEmail ? (
               <Text style={styles.customerMeta}>{order.customerEmail}</Text>
             ) : null}
+            {order.customerGstin ? (
+              <Text style={styles.customerMeta}>GSTIN: {order.customerGstin}</Text>
+            ) : null}
             {order.shippingAddress ? (
               <Text style={[styles.customerMeta, { lineHeight: 1.4 }]}>{order.shippingAddress}</Text>
             ) : null}
           </View>
           <View style={styles.invoiceDetailsCol}>
-            <Text style={styles.metaLabel}>INVOICE DETAILS</Text>
+            <Text style={styles.metaLabel}>{docLabel}</Text>
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Invoice No</Text>
+              <Text style={styles.detailLabel}>{docNoLabel}</Text>
               <Text style={styles.detailValue}>#{order.orderNo}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Fulfillment</Text>
+              <Text style={styles.detailValue}>{fulfillment}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Invoice Date</Text>
@@ -594,6 +609,16 @@ export function InvoiceDocument({ order, businessName, upiId }: InvoiceDocumentP
                   <View style={styles.totalLine}>
                     <Text style={styles.totalLineLabel}>Discount</Text>
                     <Text style={styles.totalLineValueAmber}>-{rs(discount)}</Text>
+                  </View>
+                )}
+                {isGst && (
+                  <View style={styles.totalLine}>
+                    <Text style={styles.totalLineLabel}>
+                      GST ({gstRate > 0 ? `${gstRate}%` : "Included"})
+                    </Text>
+                    <Text style={styles.totalLineValue}>
+                      {gstAmount > 0 ? rs(gstAmount) : "As applicable"}
+                    </Text>
                   </View>
                 )}
               </View>
