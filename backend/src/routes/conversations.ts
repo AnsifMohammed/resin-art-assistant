@@ -14,6 +14,7 @@ import {
   messages,
   orderItems,
   orders,
+  products,
   users,
 } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
@@ -22,11 +23,16 @@ import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
 import { staffCanAccessConversation } from "../realtime/access.ts";
 import { emitConversationUpdated } from "../realtime/events.ts";
+import {
+  extractOrderDraftFromMessages,
+  summarizeConversationMessages,
+} from "../services/conversationInsights.ts";
 
 const conversationsQuerySchema = z.object({
   state: z.enum(convStateEnum.enumValues).optional(),
   tag: z.enum(convTagEnum.enumValues).optional(),
   channel: z.enum(["instagram", "whatsapp"]).optional(),
+  type: z.enum(["all", "customer", "lead", "follow_up"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   // Empty search is ignored rather than rejected.
@@ -135,15 +141,30 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
         throw new AppError(400, "Invalid query parameters", "VALIDATION_ERROR");
       }
 
-      const { state, tag, channel, page, limit, search, unread } = parsed.data;
+      const { state, tag, channel, type, page, limit, search, unread } = parsed.data;
       const businessId = request.user.businessId;
       const offset = (page - 1) * limit;
+
+      const ordersCountExpr = sql<number>`(select count(*)::int from ${orders} where ${orders.customerId} = ${conversations.customerId} and ${orders.businessId} = ${businessId} and ${orders.isDeleted} = false and ${orders.status} <> 'cancelled')`;
 
       const conditions = [eq(conversations.businessId, businessId)];
       if (state) conditions.push(eq(conversations.state, state));
       if (tag) conditions.push(eq(conversations.tag, tag));
       if (channel) conditions.push(eq(channels.type, channel));
       if (unread === "true") conditions.push(unreadCondition()!);
+      if (type === "customer") conditions.push(sql`${ordersCountExpr} >= 1`);
+      if (type === "lead") conditions.push(sql`${ordersCountExpr} = 0`);
+      if (type === "follow_up") {
+        conditions.push(
+          or(
+            eq(conversations.tag, "follow_up"),
+            and(
+              sql`${conversations.state} <> 'paused'`,
+              sql`${ordersCountExpr} = 0`,
+            ),
+          )!,
+        );
+      }
       if (search) {
         const pattern = `%${escapeLike(search)}%`;
         // The latest message is a correlated subquery so the count query can share the filter.
@@ -192,6 +213,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
             conversation: conversations,
             customer: customers,
             channel: channels,
+            ordersCount: ordersCountExpr,
             lastMessage: {
               content: lastMessage.content,
               senderType: lastMessage.senderType,
@@ -226,19 +248,41 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
 
       const total = countResult[0]?.count ?? 0;
 
-      const enrichedConversations = items.map((item) => ({
-        ...item.conversation,
-        customer: {
-          id: item.customer.id,
-          name: item.customer.name,
-          handleOrPhone: item.customer.handleOrPhone,
-          profilePicUrl: item.customer.profilePicUrl ?? null,
-        },
-        channelType: (item.channel?.type || "whatsapp") as "instagram" | "whatsapp",
-        lastMessage: item.lastMessage ?? null,
-        openEscalation: item.openEscalation ?? null,
-        unread: isUnread(item.conversation),
-      }));
+      const enrichedConversations = items.map((item) => {
+        const ordersCount = Number((item as any).ordersCount ?? 0);
+        const contactType = ordersCount > 0 ? ("customer" as const) : ("lead" as const);
+        const isEnded = item.conversation.state === "paused" || item.conversation.tag === "order_confirmed";
+        const needsFollowUp =
+          item.conversation.tag === "follow_up" ||
+          (!isEnded &&
+            (ordersCount === 0 ||
+              item.lastMessage?.senderType === "customer" ||
+              item.conversation.tag === "new_lead" ||
+              item.conversation.tag === "custom_order" ||
+              item.conversation.tag === "payment_pending"));
+
+        const fallbackSnippet = item.lastMessage?.content
+          ? `${item.customer.name || "Lead"}: "${item.lastMessage.content.slice(0, 120)}"`
+          : null;
+
+        return {
+          ...item.conversation,
+          customer: {
+            id: item.customer.id,
+            name: item.customer.name,
+            handleOrPhone: item.customer.handleOrPhone,
+            profilePicUrl: item.customer.profilePicUrl ?? null,
+          },
+          channelType: (item.channel?.type || "whatsapp") as "instagram" | "whatsapp",
+          lastMessage: item.lastMessage ?? null,
+          openEscalation: item.openEscalation ?? null,
+          unread: isUnread(item.conversation),
+          ordersCount,
+          contactType,
+          needsFollowUp,
+          aiSummary: item.conversation.aiSummary ?? fallbackSnippet,
+        };
+      });
 
       return {
         conversations: enrichedConversations,
@@ -507,6 +551,128 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
       }));
 
       return { orders: formattedOrders };
+    },
+  );
+
+  // PATCH /conversations/:id/tag - Mark conversation as follow_up or another category
+  app.patch<{ Params: { id: string } }>(
+    "/conversations/:id/tag",
+    { preHandler: [authenticate, requireStaffOrAdmin] },
+    async (request) => {
+      const { id } = request.params;
+      const businessId = request.user.businessId;
+      const bodySchema = z.object({
+        tag: z.enum(convTagEnum.enumValues).nullable(),
+      });
+      const parsed = bodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError(400, "Invalid category tag", "VALIDATION_ERROR");
+      }
+
+      const conv = await findConversation(id, businessId);
+      const nextTag = parsed.data.tag;
+
+      await db
+        .update(conversations)
+        .set({ tag: nextTag })
+        .where(and(eq(conversations.id, id), eq(conversations.businessId, businessId)));
+
+      await db.insert(auditLog).values({
+        businessId,
+        actorId: request.user.userId,
+        actorType: request.user.role,
+        action: "conversation_tagged",
+        conversationId: id,
+        details: { from: conv.tag, to: nextTag },
+      });
+
+      emitConversationUpdated(businessId, { conversationId: id, state: conv.state, tag: nextTag });
+
+      return { conversation: { id, state: conv.state, tag: nextTag } };
+    },
+  );
+
+  // POST /conversations/:id/summarize - Generate & cache AI summary for popup
+  app.post<{ Params: { id: string } }>(
+    "/conversations/:id/summarize",
+    { preHandler: [authenticate, requireStaffOrAdmin] },
+    async (request) => {
+      const { id } = request.params;
+      const businessId = request.user.businessId;
+      const conv = await findConversation(id, businessId);
+
+      const [cust] = await db
+        .select({ name: customers.name, handleOrPhone: customers.handleOrPhone })
+        .from(customers)
+        .where(eq(customers.id, conv.customerId));
+
+      const recentMsgs = await db
+        .select({
+          direction: messages.direction,
+          senderType: messages.senderType,
+          content: messages.content,
+          createdAt: messages.createdAt,
+        })
+        .from(messages)
+        .where(eq(messages.conversationId, id))
+        .orderBy(asc(messages.createdAt));
+
+      const customerName = cust?.name || cust?.handleOrPhone || "Lead";
+      const summary = await summarizeConversationMessages(recentMsgs, customerName);
+
+      await db
+        .update(conversations)
+        .set({ aiSummary: summary, aiSummaryUpdatedAt: new Date() })
+        .where(eq(conversations.id, id));
+
+      return { summary };
+    },
+  );
+
+  // GET /conversations/:id/order-draft - Auto-populate order fields + AI summary from chat
+  app.get<{ Params: { id: string } }>(
+    "/conversations/:id/order-draft",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const { id } = request.params;
+      const businessId = request.user.businessId;
+      const conv = await findConversation(id, businessId);
+
+      const [[cust], [chan], recentMsgs, productRows] = await Promise.all([
+        db.select().from(customers).where(eq(customers.id, conv.customerId)),
+        db.select().from(channels).where(eq(channels.id, conv.channelId)),
+        db
+          .select({
+            direction: messages.direction,
+            senderType: messages.senderType,
+            content: messages.content,
+            createdAt: messages.createdAt,
+          })
+          .from(messages)
+          .where(eq(messages.conversationId, id))
+          .orderBy(asc(messages.createdAt)),
+        db
+          .select({ name: products.name })
+          .from(products)
+          .where(and(eq(products.businessId, businessId), eq(products.isActive, true))),
+      ]);
+
+      const draft = await extractOrderDraftFromMessages({
+        msgs: recentMsgs,
+        customerName: cust?.name || cust?.handleOrPhone || "Customer",
+        handleOrPhone: cust?.handleOrPhone || "",
+        channelType: (chan?.type || "whatsapp") as "whatsapp" | "instagram",
+        city: cust?.city ?? null,
+        productNames: productRows.map((p) => p.name),
+      });
+
+      return {
+        draft: {
+          ...draft,
+          customerId: cust?.id ?? null,
+          conversationId: conv.id,
+        },
+      };
     },
   );
 };

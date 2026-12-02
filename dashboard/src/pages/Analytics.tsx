@@ -4,7 +4,6 @@ import dayjs from "dayjs";
 import {
   Download,
   Calendar,
-  Sparkles,
   TrendingUp,
   Package,
   Bot,
@@ -12,11 +11,15 @@ import {
   AlertTriangle,
   X,
   RefreshCw,
+  Users,
+  Search,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext.tsx";
 import { StatCard, type StatCardProps } from "../components/shared/StatCard.tsx";
 import { SegmentedControl } from "../components/shared/SegmentedControl.tsx";
+import { Modal } from "../components/ui/Modal.tsx";
 import { useAnalytics } from "../hooks/useAnalytics.ts";
 import { formatDuration } from "../lib/format.ts";
 import { escalationReasonLabel } from "../lib/escalationReasons.ts";
@@ -126,6 +129,8 @@ export default function Analytics() {
   const [showCustomPicker, setShowCustomPicker] = useState(false);
   const [customStartDate, setCustomStartDate] = useState(() => dayjs().subtract(6, "day").format("YYYY-MM-DD"));
   const [customEndDate, setCustomEndDate] = useState(() => dayjs().format("YYYY-MM-DD"));
+  const [showPersonModal, setShowPersonModal] = useState(false);
+  const [personSearch, setPersonSearch] = useState("");
 
   // Active channel ("all" | "whatsapp" | "instagram")
   const rawChannel = searchParams.get("channel");
@@ -174,7 +179,14 @@ export default function Analytics() {
     [data?.revenue?.daily]
   );
   const messagesDailyData: DailyMessageItem[] = useMemo(
-    () => (data?.messagesDaily ?? []).map((d) => ({ ...d, date: axisDate(d.date) })),
+    () =>
+      (data?.messagesDaily ?? []).map((d) => ({
+        ...d,
+        date: axisDate(d.date),
+        people: d.people ?? 0,
+        repliedPeople: d.repliedPeople ?? 0,
+        perPerson: d.perPerson ?? 0,
+      })),
     [data?.messagesDaily]
   );
 
@@ -200,7 +212,37 @@ export default function Analytics() {
   // ─── KPI values: zero stays 0; missing → "—" with no trend chip ────────────
   const revenueValue = data?.revenue ? data.revenue.total : null;
   const ordersValue = data?.orders ? (data.orders.total ?? data.orders.confirmed) : null;
-  const messagesValue = data?.messages ? data.messages.total : null;
+  const messagesTotal = data?.messages ? data.messages.total : null;
+  const uniquePeople = data?.messages?.uniquePeople ?? data?.uniquePeople ?? (data?.byPerson ? data.byPerson.length : null);
+  const peopleMessagedValue = data?.peopleSummary?.messaged ?? uniquePeople;
+  const peopleRepliedValue = data?.peopleSummary?.replied ?? null;
+  const leadsMessagedCount = data?.peopleSummary?.leads ?? (data?.byPerson ? data.byPerson.filter((p) => p.contactType === "lead").length : 0);
+  const customersMessagedCount = data?.peopleSummary?.customers ?? (data?.byPerson ? data.byPerson.filter((p) => p.contactType === "customer").length : 0);
+  const perPersonRaw = data?.messages?.perPerson ?? data?.messagesPerPerson ?? null;
+
+  // Messages per person calculation (kept for CSV export):
+  const messagesPerPersonValue =
+    perPersonRaw !== null && perPersonRaw !== undefined
+      ? perPersonRaw
+      : messagesTotal !== null && uniquePeople && uniquePeople > 0
+      ? Number((messagesTotal / uniquePeople).toFixed(1))
+      : messagesTotal;
+
+  const messagesTooltipText =
+    peopleMessagedValue !== null
+      ? `${peopleMessagedValue} people messaged · ${peopleRepliedValue ?? 0} got a reply (${leadsMessagedCount} leads · ${customersMessagedCount} customers)`
+      : undefined;
+
+  const byPersonList = useMemo(() => {
+    const list = data?.byPerson ?? [];
+    if (!personSearch.trim()) return list;
+    const q = personSearch.toLowerCase();
+    return list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.handleOrPhone.toLowerCase().includes(q)
+    );
+  }, [data?.byPerson, personSearch]);
 
   const autoRepliesCount = data ? data.autoReplies : null;
   const escalationsCount = data ? data.escalations : null;
@@ -217,7 +259,7 @@ export default function Analytics() {
   const trends = data?.trends;
   const revenueTrend = revenueValue === null ? undefined : trendChip(trends?.revenue, trendLabel);
   const ordersTrend = ordersValue === null ? undefined : trendChip(trends?.orders, trendLabel);
-  const messagesTrend = messagesValue === null ? undefined : trendChip(trends?.messages, trendLabel);
+  const messagesTrend = messagesTotal === null ? undefined : trendChip(trends?.messages, trendLabel);
   const autoReplyTrend = autoReplyRateValue === null ? undefined : trendChip(trends?.autoReplyRate, trendLabel);
   const avgResolveTrend =
     avgResolveText === null ? undefined : trendChip(trends?.avgResponseTimeSeconds, trendLabel, true);
@@ -262,7 +304,9 @@ export default function Analytics() {
       ["Key Metrics", "Value"],
       ["Revenue (₹)", cell(revenueValue)],
       ["Orders Confirmed", cell(ordersValue)],
-      ["Messages Total", cell(messagesValue)],
+      ["Messages Total", cell(messagesTotal)],
+      ["Messages per Person", cell(messagesPerPersonValue)],
+      ["Active People", cell(uniquePeople)],
       ["AI Reply Rate", autoReplyRateValue === null ? "" : `${autoReplyRateValue}%`],
       ["Avg Resolve Time", cell(avgResolveText)],
       ["Open Escalations", cell(openEscalationsCount)],
@@ -463,12 +507,14 @@ export default function Analytics() {
         />
 
         <StatCard
-          label="Messages"
-          value={messagesValue ?? DASH}
+          label="People Messaged"
+          value={peopleMessagedValue ?? DASH}
+          suffix={peopleRepliedValue !== null ? ` (${peopleRepliedValue} replied)` : undefined}
           trend={messagesTrend}
+          tooltip={messagesTooltipText}
           color="teal"
-          icon={<Sparkles className="w-3.5 h-3.5" />}
-          onClick={() => navigate("/inbox")}
+          icon={<Users className="w-3.5 h-3.5" />}
+          onClick={() => setShowPersonModal(true)}
         />
 
         <StatCard
@@ -501,7 +547,14 @@ export default function Analytics() {
       {/* ─── Row 2: 3 Equal Cards (Chart · Channels · AI Health) ──────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col min-h-[300px] md:col-span-2 lg:col-span-1 [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <MainChartCard revenueData={revenueDailyData} messagesData={messagesDailyData} />
+          <MainChartCard
+            revenueData={revenueDailyData}
+            messagesData={messagesDailyData}
+            uniquePeople={uniquePeople}
+            peopleMessaged={peopleMessagedValue}
+            peopleReplied={peopleRepliedValue}
+            overallPerPerson={typeof messagesPerPersonValue === "number" ? messagesPerPersonValue : null}
+          />
         </div>
 
         <div className="min-w-0 flex flex-col [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
@@ -533,6 +586,120 @@ export default function Analytics() {
           <RecentActivityCard />
         </div>
       </div>
+
+      {/* ─── People Messaged Modal ────────────────────────────────────────── */}
+      <Modal
+        open={showPersonModal}
+        onClose={() => {
+          setShowPersonModal(false);
+          setPersonSearch("");
+        }}
+        title="People Messaged"
+        description="Leads and customers who messaged in this period and whether they got a reply"
+        className="sm:max-w-xl max-h-[85vh] bg-surface text-text border border-border"
+      >
+        <div className="flex flex-col gap-4 p-5 min-h-0 flex-1">
+          {/* Summary Stat Bar */}
+          <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-surface-muted border border-border/60">
+            <div className="text-center">
+              <span className="text-[10px] uppercase font-semibold tracking-wider text-text-muted">Messaged</span>
+              <p className="text-16 font-bold font-outfit text-teal">{peopleMessagedValue ?? DASH}</p>
+            </div>
+            <div className="text-center border-x border-border/60">
+              <span className="text-[10px] uppercase font-semibold tracking-wider text-text-muted">Got Reply</span>
+              <p className="text-16 font-bold font-outfit text-emerald-500">{peopleRepliedValue ?? DASH}</p>
+            </div>
+            <div className="text-center">
+              <span className="text-[10px] uppercase font-semibold tracking-wider text-text-muted">Leads / Customers</span>
+              <p className="text-14 font-bold font-outfit text-text">
+                {leadsMessagedCount} <span className="text-text-muted font-normal">/</span> {customersMessagedCount}
+              </p>
+            </div>
+          </div>
+
+          {/* Search Box */}
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-text-muted pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search by customer name or phone..."
+              value={personSearch}
+              onChange={(e) => setPersonSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-12 rounded-lg border border-border bg-surface-muted text-text placeholder:text-text-muted/60 focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+
+          {/* Customer Messages Table */}
+          <div className="flex-1 min-h-[220px] max-h-[360px] overflow-y-auto rounded-lg border border-border/80 divide-y divide-border/60">
+            {byPersonList.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-8 text-center text-text-muted text-12">
+                <Users className="w-8 h-8 opacity-40 mb-2" />
+                <p>No customer message records found for this period.</p>
+              </div>
+            ) : (
+              byPersonList.map((person) => (
+                <div
+                  key={person.customerId}
+                  className="p-3 flex items-center justify-between gap-3 hover:bg-surface-muted/50 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-teal-500/10 text-teal font-semibold text-12 flex items-center justify-center shrink-0 border border-teal-500/20">
+                      {person.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-12 font-semibold text-text truncate">{person.name}</p>
+                        <span
+                          className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${
+                            person.contactType === "customer"
+                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                              : "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                          }`}
+                        >
+                          {person.contactType === "customer" ? "Customer" : "Lead"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                        <span className="truncate">{person.handleOrPhone}</span>
+                        <span>·</span>
+                        <span
+                          className={`uppercase text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                            person.channelType === "whatsapp"
+                              ? "bg-emerald-500/10 text-emerald-500"
+                              : "bg-pink-500/10 text-pink-500"
+                          }`}
+                        >
+                          {person.channelType === "whatsapp" ? "WA" : "IG"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <div className="text-right">
+                      <p className="text-13 font-bold font-outfit text-text">{person.total} msgs</p>
+                      <p className="text-[10px] text-text-muted">
+                        {person.inbound} in · {person.outbound} out
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPersonModal(false);
+                        navigate("/inbox");
+                      }}
+                      className="p-1.5 rounded-md hover:bg-surface-muted text-text-muted hover:text-text transition-colors cursor-pointer"
+                      title="Open conversation in Inbox"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

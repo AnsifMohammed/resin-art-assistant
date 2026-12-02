@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "../api/client.ts";
 import { ChannelIcon } from "../components/shared/ChannelIcon.tsx";
 import { Skeleton } from "../components/shared/Skeleton.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
@@ -1068,6 +1069,12 @@ export default function Orders() {
   const [createDeliveryCharge, setCreateDeliveryCharge] = useState<number | string>("");
   const [createDiscountAmount, setCreateDiscountAmount] = useState<number | string>("");
   const [createCustomerNotes, setCreateCustomerNotes] = useState("");
+  const [createFulfillmentType, setCreateFulfillmentType] = useState<"delivery" | "pickup">("delivery");
+  const [createInvoiceType, setCreateInvoiceType] = useState<"normal" | "gst">("normal");
+  const [createCustomerGstin, setCreateCustomerGstin] = useState("");
+  const [createGstRate, setCreateGstRate] = useState<number>(18);
+  const [createConversationId, setCreateConversationId] = useState<string | null>(null);
+  const [isAutoPopulating, setIsAutoPopulating] = useState(false);
   const [createItems, setCreateItems] = useState<ItemRow[]>([
     { productName: "", productDescription: "", quantity: 1, unitPrice: "" },
   ]);
@@ -1129,6 +1136,11 @@ export default function Orders() {
     setCreateDeliveryCharge("");
     setCreateDiscountAmount("");
     setCreateCustomerNotes("");
+    setCreateFulfillmentType("delivery");
+    setCreateInvoiceType("normal");
+    setCreateCustomerGstin("");
+    setCreateGstRate(18);
+    setCreateConversationId(null);
     setCreateItems([
       { productName: "", productDescription: "", quantity: 1, unitPrice: "" },
     ]);
@@ -1171,11 +1183,51 @@ export default function Orders() {
     const phone = searchParams.get("customerPhone") ?? "";
     const channel = (searchParams.get("channel") ?? "whatsapp") as "whatsapp" | "instagram";
     const cid = searchParams.get("customerId");
-    if (name) {
+    const convId = searchParams.get("conversationId");
+    if (name || convId) {
       setCreateCustomerName(name);
       setCreateCustomerPhone(phone);
       setCreateChannel(channel);
       if (cid) setSelectedCustomerId(cid);
+      if (convId) {
+        setCreateConversationId(convId);
+        setIsAutoPopulating(true);
+        void api
+          .get<{
+            draft: {
+              customerName?: string;
+              customerPhone?: string | null;
+              shippingAddress?: string | null;
+              fulfillmentType?: "pickup" | "delivery";
+              summary?: string;
+              productName?: string | null;
+              customizationsNote?: string | null;
+            };
+          }>(`/conversations/${convId}/order-draft`)
+          .then(({ draft }) => {
+            if (draft.customerName) setCreateCustomerName(draft.customerName);
+            if (draft.customerPhone) setCreateCustomerPhone(draft.customerPhone);
+            if (draft.shippingAddress) setCreateShippingAddress(draft.shippingAddress);
+            if (draft.fulfillmentType) setCreateFulfillmentType(draft.fulfillmentType);
+            if (draft.summary) setCreateCustomerNotes(draft.summary);
+            if (draft.productName) {
+              setCreateItems((prev) =>
+                prev.length === 1 && !prev[0]?.productName
+                  ? [
+                      {
+                        productName: draft.productName || "",
+                        productDescription: draft.customizationsNote || "",
+                        quantity: 1,
+                        unitPrice: "",
+                      },
+                    ]
+                  : prev,
+              );
+            }
+          })
+          .catch(() => {})
+          .finally(() => setIsAutoPopulating(false));
+      }
       setIsCreateOpen(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1393,10 +1445,15 @@ export default function Orders() {
         customerEmail: createCustomerEmail.trim() || undefined,
         channel: createChannel,
         customerId: selectedCustomerId ?? undefined,
-        shippingAddress: createShippingAddress.trim() || undefined,
-        courier: createCourier.trim() || undefined,
+        conversationId: createConversationId ?? undefined,
+        fulfillmentType: createFulfillmentType,
+        invoiceType: createInvoiceType,
+        customerGstin: createInvoiceType === "gst" ? createCustomerGstin.trim() || undefined : undefined,
+        gstRate: createInvoiceType === "gst" ? createGstRate : 0,
+        shippingAddress: createFulfillmentType === "pickup" ? undefined : createShippingAddress.trim() || undefined,
+        courier: createFulfillmentType === "pickup" ? undefined : createCourier.trim() || undefined,
         expectedDeliveryDate: createExpectedDate.trim() || undefined,
-        deliveryCharge: parseFloat(String(createDeliveryCharge)) || 0,
+        deliveryCharge: createFulfillmentType === "pickup" ? 0 : parseFloat(String(createDeliveryCharge)) || 0,
         discountAmount: parseFloat(String(createDiscountAmount)) || 0,
         customerNotes: createCustomerNotes.trim() || undefined,
         items: validItems.map((it) => ({
@@ -2173,43 +2230,132 @@ export default function Orders() {
 
               {/* Delivery & Notes */}
               <div className="space-y-3 p-4 rounded-xl border border-border bg-surface-muted">
-                <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Delivery & Logistics</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                    Fulfillment, Billing & Notes
+                  </p>
+                  {isAutoPopulating && (
+                    <span className="inline-flex items-center gap-1 text-11 text-primary font-medium">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Auto-filling from chat…
+                    </span>
+                  )}
+                </div>
+
+                {/* Order Type: Delivery vs Pickup */}
                 <div>
-                  <label className="text-11 font-medium text-text">Shipping Address</label>
+                  <label className="text-11 font-medium text-text">Order Type</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    {(["delivery", "pickup"] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setCreateFulfillmentType(type)}
+                        className={`px-3 py-2 rounded-lg border text-12 font-semibold capitalize transition-colors cursor-pointer ${
+                          createFulfillmentType === type
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-surface text-text-muted border-border hover:text-text"
+                        }`}
+                      >
+                        {type === "pickup" ? "Studio Pickup" : "Home Delivery"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Invoice Option: Normal vs GST */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-11 font-medium text-text">Invoice Type</label>
+                    <div className="mt-1 grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: "normal", label: "Normal" },
+                          { id: "gst", label: "GST" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setCreateInvoiceType(opt.id)}
+                          className={`px-2.5 py-2 rounded-lg border text-12 font-semibold transition-colors cursor-pointer ${
+                            createInvoiceType === opt.id
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-surface text-text-muted border-border hover:text-text"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {createInvoiceType === "gst" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-11 font-medium text-text">GST %</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="28"
+                          value={createGstRate}
+                          onChange={(e) => setCreateGstRate(Number(e.target.value) || 0)}
+                          className="mt-1 w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-12 text-text"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-11 font-medium text-text">Customer GSTIN</label>
+                        <input
+                          type="text"
+                          placeholder="Optional"
+                          value={createCustomerGstin}
+                          onChange={(e) => setCreateCustomerGstin(e.target.value)}
+                          className="mt-1 w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-12 text-text"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {createFulfillmentType === "delivery" && (
+                  <>
+                    <div>
+                      <label className="text-11 font-medium text-text">Shipping Address</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Street, Area, City, Pin Code"
+                        value={createShippingAddress}
+                        onChange={(e) => setCreateShippingAddress(e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-11 font-medium text-text">Courier Partner</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Shiprocket (DTDC)"
+                          value={createCourier}
+                          onChange={(e) => setCreateCourier(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-11 font-medium text-text">Expected Delivery Date</label>
+                        <input
+                          type="date"
+                          value={createExpectedDate}
+                          onChange={(e) => setCreateExpectedDate(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+                <div>
+                  <label className="text-11 font-medium text-text">Order Notes (Summary)</label>
                   <textarea
                     rows={2}
-                    placeholder="Street, Area, City, Pin Code"
-                    value={createShippingAddress}
-                    onChange={(e) => setCreateShippingAddress(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-11 font-medium text-text">Courier Partner</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Shiprocket (DTDC)"
-                      value={createCourier}
-                      onChange={(e) => setCreateCourier(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-11 font-medium text-text">Expected Delivery Date</label>
-                    <input
-                      type="date"
-                      value={createExpectedDate}
-                      onChange={(e) => setCreateExpectedDate(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-11 font-medium text-text">Customer Notes</label>
-                  <input
-                    type="text"
-                    placeholder="Special requests or packaging instructions"
+                    placeholder="Chat summary, customization details, or packaging instructions"
                     value={createCustomerNotes}
                     onChange={(e) => setCreateCustomerNotes(e.target.value)}
                     className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"

@@ -7,14 +7,17 @@ import {
   MessagesSquare,
   PanelRightClose,
   PanelRightOpen,
+  RefreshCw,
   Search,
   SearchX,
+  Sparkles,
   Star,
   X,
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { isApiError } from "../api/client.ts";
+import { updateConversationTag } from "../api/conversations.ts";
 import { ChatView } from "../components/inbox/ChatView.tsx";
 import { ConvStateChip } from "../components/inbox/ConvStateChip.tsx";
 import { WindowCountdown } from "../components/inbox/WindowCountdown.tsx";
@@ -26,11 +29,13 @@ import { OptedOutBadge } from "../components/shared/CustomerChips.tsx";
 import { CustomerNotesField } from "../components/shared/CustomerNotesField.tsx";
 import { Skeleton, SkeletonTableRow } from "../components/shared/Skeleton.tsx";
 import { TagBadge } from "../components/ui/Badge.tsx";
+import { Modal } from "../components/ui/Modal.tsx";
 import {
   useConversation,
   useConversationOrders,
   useInfiniteConversations,
   useMarkRead,
+  useSummarizeConversation,
   type ConversationFilters,
 } from "../hooks/useConversations.ts";
 import { useCustomer, useCustomerOrders, useUpdateCustomer } from "../hooks/useCustomers.ts";
@@ -40,17 +45,22 @@ import { formatRupees } from "../lib/customers.ts";
 import { customerLabel, formatDateTime, formatRelative, formatShortDate, humanize } from "../lib/format.ts";
 import {
   CHANNEL_TYPES,
+  CONV_TAGS,
   type ChannelType,
+  type ConvTag,
   type ConversationDetail,
   type ConversationListItem,
   type UpdateCustomerRequest,
 } from "../types/index.ts";
 
 type ChannelFilter = "all" | "whatsapp" | "instagram";
-type FilterState = "all" | "unread" | "ai_active" | "escalated" | "owner_handling" | "paused";
+type FilterState = "all" | "unread" | "follow_up" | "lead" | "customer" | "ai_active" | "escalated" | "owner_handling" | "paused";
 
 const FILTERS: Array<{ key: FilterState; label: string; danger?: boolean }> = [
   { key: "all", label: "All" },
+  { key: "follow_up", label: "Follow-up" },
+  { key: "lead", label: "Leads" },
+  { key: "customer", label: "Customers" },
   { key: "unread", label: "Unread" },
   { key: "ai_active", label: "AI active" },
   { key: "escalated", label: "Escalated", danger: true },
@@ -77,18 +87,27 @@ function ConversationRow({
   item,
   selected,
   onSelect,
+  onOpenSummary,
 }: {
   item: ConversationListItem;
   selected: boolean;
   onSelect: (item: ConversationListItem) => void;
+  onOpenSummary: (item: ConversationListItem) => void;
 }) {
   const name = customerLabel(item.customer);
   const when = item.lastMessageAt ?? item.lastMessage?.createdAt ?? item.updatedAt;
   const content = item.lastMessage?.content?.trim();
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(item)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(item);
+        }
+      }}
       aria-current={selected ? "true" : undefined}
       data-conversation-id={item.id}
       className={cn(
@@ -144,12 +163,43 @@ function ConversationRow({
           )}
         </p>
 
-        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-10">
-          <ConvStateChip state={item.state} />
-          {item.openEscalation && <EscalationBadge reason={item.openEscalation.reason} />}
+        <div className="flex items-center justify-between gap-1.5 pt-0.5 text-10">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
+            <ConvStateChip state={item.state} />
+            <span
+              className={cn(
+                "rounded-full px-1.5 py-0.5 font-semibold",
+                item.contactType === "customer"
+                  ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                  : "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+              )}
+            >
+              {item.contactType === "customer" ? "Customer" : "Lead"}
+            </span>
+            {item.tag && <TagBadge tag={item.tag} />}
+            {!item.tag && item.needsFollowUp && (
+              <span className="rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 font-semibold">
+                Follow-up
+              </span>
+            )}
+            {item.openEscalation && <EscalationBadge reason={item.openEscalation.reason} />}
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenSummary(item);
+            }}
+            title="View & refresh AI Summary"
+            aria-label={`Summarize conversation with ${name}`}
+            className="shrink-0 inline-flex items-center gap-1 rounded-md border border-border/70 bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-text-muted hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-3 w-3 text-primary" />
+            <span>Summary</span>
+          </button>
         </div>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -539,12 +589,42 @@ export default function Inbox() {
     typeof window !== "undefined" ? window.innerWidth >= 1280 : false,
   );
   const [openConversation, setOpenConversation] = useState<ConversationDetail | undefined>(undefined);
+  const [summaryItem, setSummaryItem] = useState<ConversationListItem | null>(null);
+  const [summaryText, setSummaryText] = useState<string>("");
+  const [taggingId, setTaggingId] = useState<string | null>(null);
+  const summarizeMutation = useSummarizeConversation();
 
+  const handleOpenSummary = useCallback((item: ConversationListItem) => {
+    setSummaryItem(item);
+    setSummaryText(item.aiSummary || "");
+    if (!item.aiSummary) {
+      summarizeMutation.mutate(item.id, {
+        onSuccess: (res) => setSummaryText(res.summary),
+      });
+    }
+  }, [summarizeMutation]);
+
+  const handleTagFromPopup = useCallback(async (item: ConversationListItem, nextTag: ConvTag | null) => {
+    setTaggingId(item.id);
+    try {
+      await updateConversationTag(item.id, nextTag);
+      setSummaryItem((prev) => (prev && prev.id === item.id ? { ...prev, tag: nextTag } : prev));
+      void query.refetch();
+      toast.success(nextTag ? `Marked as ${humanize(nextTag)}` : "Category cleared");
+    } catch {
+      toast.error("Failed to update category");
+    } finally {
+      setTaggingId(null);
+    }
+  }, []);
+
+  const isTypeFilter = filterState === "follow_up" || filterState === "lead" || filterState === "customer";
   const filters: ConversationFilters = {
     channel,
     search: search || undefined,
     unread: filterState === "unread" || undefined,
-    state: filterState === "all" || filterState === "unread" ? undefined : filterState,
+    type: isTypeFilter ? filterState : undefined,
+    state: filterState === "all" || filterState === "unread" || isTypeFilter ? undefined : filterState,
   };
   const query = useInfiniteConversations(filters);
   const markRead = useMarkRead();
@@ -792,6 +872,7 @@ export default function Inbox() {
                   item={c}
                   selected={c.id === selectedId}
                   onSelect={(item) => selectConversation(item.id)}
+                  onOpenSummary={handleOpenSummary}
                 />
               ))}
               {hasNextPage && (
@@ -843,6 +924,96 @@ export default function Inbox() {
       {showCustomerPanel && selectedId && openConversation && openConversation.id === selectedId && (
         <CustomerPanel conversation={openConversation} onClose={() => setShowCustomerPanel(false)} />
       )}
+
+      {/* ─── AI Summary & Category Popup ──────────────────────────────────────── */}
+      <Modal
+        open={!!summaryItem}
+        onClose={() => setSummaryItem(null)}
+        title={summaryItem ? `Summary — ${customerLabel(summaryItem.customer)}` : "Conversation Summary"}
+        description={summaryItem ? `${summaryItem.contactType === "customer" ? "Customer" : "Lead"} · ${summaryItem.channelType === "whatsapp" ? "WhatsApp" : "Instagram"}` : ""}
+        className="sm:max-w-lg bg-surface text-text border border-border"
+      >
+        {summaryItem && (
+          <div className="p-5 space-y-4">
+            <div className="rounded-xl border border-border bg-surface-muted/70 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-11 font-semibold uppercase tracking-wider text-primary">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Conversation Summary
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    summarizeMutation.mutate(summaryItem.id, {
+                      onSuccess: (res) => {
+                        setSummaryText(res.summary);
+                        toast.success("Summary refreshed");
+                      },
+                    })
+                  }
+                  disabled={summarizeMutation.isPending}
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-11 font-medium text-text hover:bg-surface-muted cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={cn("h-3 w-3", summarizeMutation.isPending && "animate-spin")} />
+                  {summarizeMutation.isPending ? "Summarizing…" : "Refresh"}
+                </button>
+              </div>
+              <p className="text-13 leading-relaxed text-text">
+                {summarizeMutation.isPending && !summaryText
+                  ? "Generating AI summary…"
+                  : summaryText || "No messages available to summarize yet."}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                Mark Category / Follow-up
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {CONV_TAGS.map((t) => {
+                  const active = summaryItem.tag === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      disabled={taggingId === summaryItem.id}
+                      onClick={() => void handleTagFromPopup(summaryItem, active ? null : t)}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg border text-11 font-semibold transition-colors cursor-pointer disabled:opacity-50",
+                        active
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-surface-muted text-text-muted border-border hover:text-text",
+                      )}
+                    >
+                      {humanize(t)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setSummaryItem(null)}
+                className="px-3 py-1.5 rounded-lg border border-border bg-surface text-12 font-medium text-text hover:bg-surface-muted cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  selectConversation(summaryItem.id);
+                  setSummaryItem(null);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-12 font-semibold hover:bg-amber-600 cursor-pointer"
+              >
+                Open Chat
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

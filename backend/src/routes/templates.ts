@@ -10,7 +10,7 @@ import {
 } from "../db/schema.ts";
 
 const DEFAULT_CATEGORIES = [
-  "delivery", "festive", "custom_order", "payment", "general", "production_progress",
+  "delivery", "festive", "custom_order", "payment", "general", "production_progress", "order", "enquiry",
 ] as const;
 import { AppError } from "../lib/errors.ts";
 import { extractVariables, templateMaxLength } from "../lib/templates.ts";
@@ -161,6 +161,24 @@ export const DEFAULT_PRODUCTION_TEMPLATES = [
     category: "production_progress",
     channel: "both" as const,
     body: "Hi {CustomerName}! Great news! Your order #{OrderNumber} has completed production and is now ready. Thank you for patiently waiting for your handmade creation!",
+  },
+  {
+    name: "Order Template",
+    category: "order",
+    channel: "both" as const,
+    body: "Hi {CustomerName}! Thank you for your order #{OrderNumber} ({ProductName}). Fulfillment: {FulfillmentType}. Total: ₹{TotalAmount}. We will keep you updated as we handcraft your piece!",
+  },
+  {
+    name: "Address Enquiry Template",
+    category: "enquiry",
+    channel: "both" as const,
+    body: "Hi {CustomerName}! To dispatch your order, please share your complete delivery address along with landmark and 6-digit pincode (or let us know if you prefer studio pickup).",
+  },
+  {
+    name: "Details Enquiry Template",
+    category: "enquiry",
+    channel: "both" as const,
+    body: "Hi {CustomerName}! Could you please share your custom order details — preferred size, colour theme, any name/text engraving, and items (like flowers/photos) to be placed inside?",
   },
 ];
 

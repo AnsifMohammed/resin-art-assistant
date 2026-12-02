@@ -213,6 +213,11 @@ export interface Conversation {
   lastMessageAt: ISODateString | null;
   /** Last time an admin opened the thread (POST /conversations/:id/read). */
   adminLastReadAt: ISODateString | null;
+  aiSummary?: string | null;
+  aiSummaryUpdatedAt?: ISODateString | null;
+  ordersCount?: number;
+  contactType?: "customer" | "lead";
+  needsFollowUp?: boolean;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 }
@@ -336,6 +341,7 @@ export interface ConversationListParams extends PageParams {
   state?: ConvState;
   tag?: ConvTag;
   channel?: ChannelType;
+  type?: "all" | "customer" | "lead" | "follow_up";
   /** Case-insensitive substring of customer name, handle/phone or last message (max 100). */
   search?: string;
   /** "true" = unread only. */
@@ -633,6 +639,28 @@ export interface AnalyticsParams {
   channel?: "whatsapp" | "instagram" | undefined;
 }
 
+export interface AnalyticsPersonMessageItem {
+  customerId: string;
+  name: string;
+  handleOrPhone: string;
+  channelType: "whatsapp" | "instagram";
+  inbound: number;
+  outbound: number;
+  total: number;
+  ordersCount?: number;
+  contactType?: "customer" | "lead";
+  replied?: boolean;
+}
+
+export interface AnalyticsPeopleSummary {
+  messaged: number;
+  replied: number;
+  leads: number;
+  customers: number;
+  prevMessaged?: number;
+  prevReplied?: number;
+}
+
 export interface AnalyticsResponse {
   from: ISODateString;
   to: ISODateString;
@@ -640,7 +668,15 @@ export interface AnalyticsResponse {
     total: number;
     inbound: number;
     outbound: number;
+    uniquePeople?: number;
+    perPerson?: number;
+    inboundPerPerson?: number;
+    outboundPerPerson?: number;
   };
+  messagesPerPerson?: number;
+  uniquePeople?: number;
+  peopleSummary?: AnalyticsPeopleSummary;
+  byPerson?: AnalyticsPersonMessageItem[];
   autoReplies: number;
   escalations: number;
   /** 0..1 = autoReplies / (autoReplies + escalations). */
@@ -681,6 +717,9 @@ export interface AnalyticsDailyMessages {
   date: string;
   inbound: number;
   outbound: number;
+  people?: number;
+  repliedPeople?: number;
+  perPerson?: number;
 }
 
 export interface AnalyticsDailyRevenue {
@@ -1235,6 +1274,12 @@ export interface DbOrder {
   customerEmail?: string | null;
   channel: "whatsapp" | "instagram";
   status: OrderStatus;
+  fulfillmentType?: "pickup" | "delivery";
+  invoiceType?: "gst" | "normal";
+  customerGstin?: string | null;
+  gstRate?: number;
+  gstAmount?: string | number;
+  conversationId?: string | null;
   subtotal: string | number;
   deliveryCharge: string | number;
   discountAmount: string | number;
@@ -1295,6 +1340,11 @@ export interface CreateOrderRequest {
   customerId?: string | null | undefined;
   channel?: "whatsapp" | "instagram" | undefined;
   status?: OrderStatus | undefined;
+  fulfillmentType?: "pickup" | "delivery" | undefined;
+  invoiceType?: "gst" | "normal" | undefined;
+  customerGstin?: string | null | undefined;
+  gstRate?: number | undefined;
+  conversationId?: string | null | undefined;
   shippingAddress?: string | null | undefined;
   courier?: string | null | undefined;
   trackingId?: string | null | undefined;
@@ -1312,6 +1362,11 @@ export interface UpdateOrderRequest {
   customerEmail?: string | null | undefined;
   channel?: "whatsapp" | "instagram" | undefined;
   status?: OrderStatus | undefined;
+  fulfillmentType?: "pickup" | "delivery" | undefined;
+  invoiceType?: "gst" | "normal" | undefined;
+  customerGstin?: string | null | undefined;
+  gstRate?: number | undefined;
+  conversationId?: string | null | undefined;
   shippingAddress?: string | null | undefined;
   courier?: string | null | undefined;
   trackingId?: string | null | undefined;
@@ -1432,6 +1487,7 @@ export interface CustomerListItem {
   conversationState: ConvState | null;
   lastMessageAt: ISODateString | null;
   ordersCount: number;
+  contactType?: "customer" | "lead";
   /** Rupees. */
   totalSpend: number;
   lastOrderAt: ISODateString | null;
@@ -1440,6 +1496,7 @@ export interface CustomerListItem {
 
 export interface CustomerListParams extends PageParams {
   segment?: Segment;
+  type?: "all" | "customer" | "lead";
   search?: string;
   city?: string;
   language?: string;
@@ -1452,6 +1509,11 @@ export interface CustomerListResponse {
   pagination: Pagination;
   /** Per segment for the whole business (search/city/language/channel not applied). */
   counts: Record<Segment, number>;
+  typeCounts?: {
+    all: number;
+    customers: number;
+    leads: number;
+  };
 }
 
 export interface CustomerResponse {

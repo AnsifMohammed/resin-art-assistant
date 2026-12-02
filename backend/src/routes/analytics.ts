@@ -5,6 +5,7 @@ import { db } from "../db/index.ts";
 import {
   channels,
   conversations,
+  customers,
   escalations,
   messages,
   orderItems,
@@ -15,6 +16,7 @@ import {
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { computeBusinessDigest, runPeriodicDigest } from "../queue/jobs/periodicDigest.ts";
 
 const analyticsQuerySchema = z.object({
   from: z.string().optional(),
@@ -169,13 +171,17 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         openEscRows,
         windowRows,
         orderStateRows,
+        byPersonRows,
       ] = await Promise.all([
-        // Messages in range: totals, replies by sender, delivery outcomes
+        // Messages in range: totals, replies by sender, delivery outcomes, unique people
         db
           .select({
             total: sql<number>`count(*)::int`,
             inbound: sql<number>`count(*) filter (where ${messages.direction} = 'inbound')::int`,
             outbound: sql<number>`count(*) filter (where ${messages.direction} = 'outbound')::int`,
+            uniquePeople: sql<number>`count(distinct ${messages.conversationId})::int`,
+            peopleMessaged: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'inbound')::int`,
+            peopleReplied: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'outbound')::int`,
             autoReplies: sql<number>`count(*) filter (where ${messages.senderType} = 'ai')::int`,
             sentByAi: sql<number>`count(*) filter (where ${messages.direction} = 'outbound' and ${messages.senderType} = 'ai')::int`,
             sentByOwner: sql<number>`count(*) filter (where ${messages.direction} = 'outbound' and ${messages.senderType} = 'owner')::int`,
@@ -191,6 +197,9 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         db
           .select({
             prevTotal: sql<number>`count(*)::int`,
+            prevUniquePeople: sql<number>`count(distinct ${messages.conversationId})::int`,
+            prevPeopleMessaged: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'inbound')::int`,
+            prevPeopleReplied: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'outbound')::int`,
             prevAutoReplies: sql<number>`count(*) filter (where ${messages.senderType} = 'ai')::int`,
           })
           .from(messages)
@@ -202,6 +211,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             date: msgDayExpr,
             inbound: sql<number>`count(*) filter (where ${messages.direction} = 'inbound')::int`,
             outbound: sql<number>`count(*) filter (where ${messages.direction} = 'outbound')::int`,
+            people: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'inbound')::int`,
+            repliedPeople: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'outbound')::int`,
           })
           .from(messages)
           .where(and(...msgIn(fromDate, toDate, true)))
@@ -213,6 +224,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             type: channels.type,
             inbound: sql<number>`count(*) filter (where ${messages.direction} = 'inbound')::int`,
             outbound: sql<number>`count(*) filter (where ${messages.direction} = 'outbound')::int`,
+            people: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'inbound')::int`,
+            repliedPeople: sql<number>`count(distinct ${messages.conversationId}) filter (where ${messages.direction} = 'outbound')::int`,
           })
           .from(messages)
           .innerJoin(conversations, eq(messages.conversationId, conversations.id))
@@ -301,6 +314,27 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           })
           .from(orders)
           .where(and(eq(orders.businessId, businessId), eq(orders.isDeleted, false), ...orderChannel)),
+
+        // Messages per customer/person in range
+        db
+          .select({
+            customerId: conversations.customerId,
+            name: sql<string>`coalesce(max(${customers.name}), 'Anonymous')`,
+            handleOrPhone: sql<string>`coalesce(max(${customers.handleOrPhone}), '')`,
+            channelType: sql<string>`max(${channels.type})`,
+            inbound: sql<number>`count(*) filter (where ${messages.direction} = 'inbound')::int`,
+            outbound: sql<number>`count(*) filter (where ${messages.direction} = 'outbound')::int`,
+            total: sql<number>`count(*)::int`,
+            ordersCount: sql<number>`(select count(*)::int from ${orders} where ${orders.customerId} = ${conversations.customerId} and ${orders.businessId} = ${businessId} and ${orders.isDeleted} = false and ${orders.status} <> 'cancelled')`,
+          })
+          .from(messages)
+          .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+          .leftJoin(customers, eq(conversations.customerId, customers.id))
+          .leftJoin(channels, eq(conversations.channelId, channels.id))
+          .where(and(...msgIn(fromDate, toDate, true)))
+          .groupBy(conversations.customerId)
+          .orderBy(desc(sql`count(*)`))
+          .limit(50),
       ]);
 
       // ── Messages ─────────────────────────────────────────────────────────────
@@ -308,17 +342,40 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       const total = num(msgStats?.total);
       const inbound = num(msgStats?.inbound);
       const outbound = num(msgStats?.outbound);
+      const uniquePeople = num(msgStats?.uniquePeople);
+      const peopleMessaged = num((msgStats as any)?.peopleMessaged ?? msgStats?.uniquePeople);
+      const peopleReplied = num((msgStats as any)?.peopleReplied);
+      const perPerson = uniquePeople > 0 ? Number((total / uniquePeople).toFixed(1)) : 0;
+      const inboundPerPerson = uniquePeople > 0 ? Number((inbound / uniquePeople).toFixed(1)) : 0;
+      const outboundPerPerson = uniquePeople > 0 ? Number((outbound / uniquePeople).toFixed(1)) : 0;
+
       const autoReplies = num(msgStats?.autoReplies);
       const prevTotal = num(prevMsgRows[0]?.prevTotal);
+      const prevUniquePeople = num(prevMsgRows[0]?.prevUniquePeople);
+      const prevPeopleMessaged = num((prevMsgRows[0] as any)?.prevPeopleMessaged ?? prevMsgRows[0]?.prevUniquePeople);
+      const prevPeopleReplied = num((prevMsgRows[0] as any)?.prevPeopleReplied);
+      const prevPerPerson = prevUniquePeople > 0 ? Number((prevTotal / prevUniquePeople).toFixed(1)) : 0;
       const prevAutoReplies = num(prevMsgRows[0]?.prevAutoReplies);
 
       const days = istDaysInRange(fromDate, toDate);
       const msgByDay = new Map(msgDailyRows.filter((r) => r.date).map((r) => [r.date, r]));
-      const messagesDaily = days.map((date) => ({
-        date,
-        inbound: num(msgByDay.get(date)?.inbound),
-        outbound: num(msgByDay.get(date)?.outbound),
-      }));
+      const messagesDaily = days.map((date) => {
+        const row = msgByDay.get(date);
+        const inCount = num(row?.inbound);
+        const outCount = num(row?.outbound);
+        const peopleCount = num((row as any)?.people);
+        const repliedCount = num((row as any)?.repliedPeople);
+        const dayTotal = inCount + outCount;
+        const perPersonDay = peopleCount > 0 ? Number((dayTotal / peopleCount).toFixed(1)) : 0;
+        return {
+          date,
+          inbound: inCount,
+          outbound: outCount,
+          people: peopleCount,
+          repliedPeople: repliedCount,
+          perPerson: perPersonDay,
+        };
+      });
 
       // ── Escalations / rates ──────────────────────────────────────────────────
       const escalationCount = num(escStatsRows[0]?.totalEscalations);
@@ -351,7 +408,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       for (const row of msgByChannelRows) {
         if (row.type !== "whatsapp" && row.type !== "instagram") continue;
         const counts = { inbound: num(row.inbound), outbound: num(row.outbound) };
-        channelStats[row.type].messages = counts.inbound + counts.outbound;
+        const channelTotal = counts.inbound + counts.outbound;
+        channelStats[row.type].messages = channelTotal;
         // byChannel follows the channel filter (the other channel stays 0).
         if (!channel || channel === row.type) byChannel[row.type] = counts;
       }
@@ -395,6 +453,27 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
       const oldestOpenEsc = openEscRows[0]?.oldestOpenEscalationAt;
 
+      const byPerson = (byPersonRows || []).map((r) => {
+        const ordersCount = num((r as any).ordersCount);
+        const inboundCount = num(r.inbound);
+        const outboundCount = num(r.outbound);
+        return {
+          customerId: r.customerId,
+          name: r.name || "Customer",
+          handleOrPhone: r.handleOrPhone || "",
+          channelType: r.channelType as "whatsapp" | "instagram",
+          inbound: inboundCount,
+          outbound: outboundCount,
+          total: num(r.total),
+          ordersCount,
+          contactType: ordersCount > 0 ? ("customer" as const) : ("lead" as const),
+          replied: outboundCount > 0,
+        };
+      });
+
+      const leadsMessaged = byPerson.filter((p) => p.contactType === "lead" && p.inbound > 0).length;
+      const customersMessaged = byPerson.filter((p) => p.contactType === "customer" && p.inbound > 0).length;
+
       return {
         from,
         to,
@@ -402,7 +481,22 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           total,
           inbound,
           outbound,
+          uniquePeople,
+          perPerson,
+          inboundPerPerson,
+          outboundPerPerson,
         },
+        messagesPerPerson: perPerson,
+        uniquePeople,
+        peopleSummary: {
+          messaged: peopleMessaged,
+          replied: peopleReplied,
+          leads: leadsMessaged,
+          customers: customersMessaged,
+          prevMessaged: prevPeopleMessaged,
+          prevReplied: prevPeopleReplied,
+        },
+        byPerson,
         autoReplies,
         escalations: escalationCount,
         autoReplyRate,
@@ -449,6 +543,26 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           read: num(msgStats?.deliveryRead),
         },
       };
+    },
+  );
+
+  // GET /analytics/digest - Live snapshot of periodic alert metrics
+  app.get(
+    "/analytics/digest",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const hours = Math.min(48, Math.max(1, Number((request.query as Record<string, unknown>)?.hours ?? 4) || 4));
+      return { digest: await computeBusinessDigest(request.user.businessId, hours) };
+    },
+  );
+
+  // POST /analytics/digest/send - Manually trigger periodic alert digest
+  app.post(
+    "/analytics/digest/send",
+    { preHandler: [authenticate, requireAdmin] },
+    async () => {
+      const summaries = await runPeriodicDigest(4);
+      return { sent: true, summaries };
     },
   );
 };
