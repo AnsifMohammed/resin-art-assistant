@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, desc, eq, gte, isNull, lt, lte, ne, sql, type AnyColumn } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
@@ -12,6 +12,7 @@ import {
   orders,
   payments,
   products,
+  users,
 } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
@@ -172,6 +173,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         windowRows,
         orderStateRows,
         byPersonRows,
+        staffPerformanceRows,
       ] = await Promise.all([
         // Messages in range: totals, replies by sender, delivery outcomes, unique people
         db
@@ -335,6 +337,29 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           .groupBy(conversations.customerId)
           .orderBy(desc(sql`count(*)`))
           .limit(50),
+
+        // Per-staff/admin performance: replies sent and average time from the most
+        // recent preceding customer message in the same conversation to each reply.
+        db
+          .select({
+            userId: users.id,
+            name: users.name,
+            role: users.role,
+            repliesCount: sql<number>`count(*)::int`,
+            avgResponseSeconds: sql<number | null>`avg(extract(epoch from (${messages.createdAt} - (select max(prev.created_at) from ${messages} prev where prev.conversation_id = ${messages.conversationId} and prev.direction = 'inbound' and prev.created_at < ${messages.createdAt}))))::float8`,
+          })
+          .from(messages)
+          .innerJoin(users, eq(messages.senderId, users.id))
+          .where(
+            and(
+              ...msgIn(fromDate, toDate, true),
+              eq(messages.direction, "outbound"),
+              inArray(messages.senderType, ["owner", "staff"]),
+              eq(users.businessId, businessId),
+            ),
+          )
+          .groupBy(users.id, users.name, users.role)
+          .orderBy(desc(sql`count(*)`)),
       ]);
 
       // ── Messages ─────────────────────────────────────────────────────────────
@@ -538,6 +563,16 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           },
         },
         repliesBySender: outboundSender,
+        staffPerformance: staffPerformanceRows.map((r) => ({
+          userId: r.userId,
+          name: r.name,
+          role: r.role,
+          repliesCount: num(r.repliesCount),
+          avgResponseSeconds:
+            r.avgResponseSeconds === null || r.avgResponseSeconds === undefined
+              ? null
+              : Math.round(num(r.avgResponseSeconds)),
+        })),
         delivery: {
           failed: num(msgStats?.deliveryFailed),
           read: num(msgStats?.deliveryRead),

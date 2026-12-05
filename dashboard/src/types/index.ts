@@ -710,7 +710,17 @@ export interface AnalyticsResponse {
   attention?: AnalyticsAttention;
   trends?: Partial<Record<AnalyticsTrendKey, AnalyticsTrend>>;
   repliesBySender?: Record<"ai" | "owner" | "staff" | "system", number>;
+  /** Per-person replies and average response time (owner + staff), replies desc. */
+  staffPerformance?: StaffPerformanceItem[];
   delivery?: { failed: number; read: number };
+}
+
+export interface StaffPerformanceItem {
+  userId: string;
+  name: string;
+  role: "admin" | "staff";
+  repliesCount: number;
+  avgResponseSeconds: number | null;
 }
 
 export interface AnalyticsDailyMessages {
@@ -1488,6 +1498,7 @@ export interface CustomerListItem {
   lastMessageAt: ISODateString | null;
   ordersCount: number;
   contactType?: "customer" | "lead";
+  contactTypeOverride?: "customer" | null;
   /** Rupees. */
   totalSpend: number;
   lastOrderAt: ISODateString | null;
@@ -1527,6 +1538,8 @@ export interface UpdateCustomerRequest {
   isFavourite?: boolean;
   isPriority?: boolean;
   optedOut?: boolean;
+  /** Admin: "customer" force-marks a lead as a customer; null clears the override. */
+  contactTypeOverride?: "customer" | null;
 }
 
 export interface CustomerOrderSummary {

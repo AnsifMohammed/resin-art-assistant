@@ -1080,6 +1080,7 @@ export default function TemplatesPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
           if (deleteTarget) handleDelete(deleteTarget);
+          setDeleteTarget(null);
         }}
         title="Delete template?"
         description={

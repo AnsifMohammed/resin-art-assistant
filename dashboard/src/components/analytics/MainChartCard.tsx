@@ -44,6 +44,16 @@ interface BarLabelProps {
   value?: unknown;
 }
 
+const PER_PERSON_COLOR = "#8B5CF6";
+
+/** Props recharts passes to an Area `label` render function (only the ones used here). */
+interface PointLabelProps {
+  x?: number | string | undefined;
+  y?: number | string | undefined;
+  value?: unknown;
+  index?: number | undefined;
+}
+
 interface MainChartCardProps {
   /** One item per day in the selected range (zero-filled). Empty when the API has no data. */
   revenueData: DailyRevenueItem[];
@@ -60,10 +70,10 @@ export function MainChartCard({
   uniquePeople,
   peopleMessaged,
   peopleReplied,
-  overallPerPerson: _overallPerPerson,
+  overallPerPerson,
 }: MainChartCardProps) {
   const [metric, setMetric] = useState<"revenue" | "messages">("revenue");
-  const [messagesSubView, setMessagesSubView] = useState<"people" | "volume">("people");
+  const [messagesSubView, setMessagesSubView] = useState<"people" | "volume" | "perPerson">("people");
 
   const totalRevenue = revenueData.reduce((acc, d) => acc + d.revenue, 0);
   const totalOrders = revenueData.reduce((acc, d) => acc + d.orders, 0);
@@ -142,6 +152,26 @@ export function MainChartCard({
     );
   };
 
+  // Label only the highest messages-per-person point (first one if tied).
+  const maxPerPerson = Math.max(...messagesData.map((d) => d.perPerson ?? 0), 0);
+  const maxPerPersonIndex = messagesData.findIndex((d) => (d.perPerson ?? 0) === maxPerPerson);
+  const renderMaxPerPersonLabel = (props: PointLabelProps) => {
+    const { x = 0, y = 0, value = 0, index } = props;
+    const numVal = Number(value) || 0;
+    if (numVal <= 0 || numVal !== maxPerPerson || index !== maxPerPersonIndex) return null;
+    return (
+      <text
+        x={Number(x) || 0}
+        y={(Number(y) || 0) - 8}
+        fill={PER_PERSON_COLOR}
+        textAnchor="middle"
+        className="font-outfit font-semibold text-[11px]"
+      >
+        {numVal}
+      </text>
+    );
+  };
+
   return (
     <div className="@container p-4 rounded-xl border border-border bg-surface flex flex-col gap-3 flex-1 min-h-0 overflow-hidden focus-visible:ring-1 focus-visible:ring-primary">
       <style>{`
@@ -192,6 +222,19 @@ export function MainChartCard({
               >
                 Volume
               </button>
+              <button
+                type="button"
+                onClick={() => setMessagesSubView("perPerson")}
+                className={`flex items-center gap-1 px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  messagesSubView === "perPerson"
+                    ? "bg-surface text-text shadow-2xs font-semibold border border-border/60"
+                    : "text-text-muted hover:text-text"
+                }`}
+                title="View average messages per person each day"
+              >
+                <MessageSquare className="w-2.5 h-2.5" />
+                <span>Per Person</span>
+              </button>
             </div>
           )}
         </div>
@@ -215,6 +258,20 @@ export function MainChartCard({
               <span className="font-normal text-text-muted ml-1">
                 messaged · <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{resolvedReplied}</span> replied
               </span>
+            </span>
+          ) : messagesSubView === "perPerson" ? (
+            <span
+              title={
+                overallPerPerson != null
+                  ? `${overallPerPerson} messages per person on average`
+                  : "No per-person average available"
+              }
+              className="whitespace-nowrap truncate min-w-0 font-outfit font-semibold text-text"
+            >
+              <span className="font-bold" style={{ color: PER_PERSON_COLOR }}>
+                {overallPerPerson != null ? overallPerPerson : "—"}
+              </span>
+              <span className="font-normal text-text-muted ml-1">msgs / person avg</span>
             </span>
           ) : (
             <div className="flex items-center gap-2.5 min-w-0 whitespace-nowrap">
@@ -396,6 +453,73 @@ export function MainChartCard({
                   fillOpacity={0.75}
                 />
               </BarChart>
+            ) : messagesSubView === "perPerson" ? (
+              <AreaChart
+                data={messagesData}
+                margin={{ top: 18, right: 14, left: -22, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="perPersonGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={PER_PERSON_COLOR} stopOpacity={0.35} />
+                    <stop offset="95%" stopColor={PER_PERSON_COLOR} stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="currentColor"
+                  className="text-border/40"
+                />
+                <XAxis
+                  dataKey="date"
+                  interval={xAxisInterval}
+                  tickLine={false}
+                  axisLine={{ stroke: "rgba(120, 120, 120, 0.2)" }}
+                  tick={{ fontSize: 10, fill: "currentColor" }}
+                  className="text-text-muted"
+                />
+                <YAxis
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: 10, fill: "currentColor" }}
+                  className="text-text-muted"
+                />
+                <Tooltip
+                  cursor={{ stroke: PER_PERSON_COLOR, strokeOpacity: 0.3 }}
+                  content={({ active, payload, label }) => {
+                    if (active && payload && payload.length > 0 && payload[0]) {
+                      const point = payload[0].payload as DailyMessageItem;
+                      const pp = point.perPerson ?? 0;
+                      const total = point.inbound + point.outbound;
+                      return (
+                        <div className="px-2.5 py-1.5 rounded-lg border border-border bg-surface/95 shadow-lg text-11 backdrop-blur-md">
+                          <span className="font-semibold text-text">{label}</span>
+                          <span className="text-text-muted"> · </span>
+                          <span className="font-bold font-outfit" style={{ color: PER_PERSON_COLOR }}>
+                            {pp} msgs / person
+                          </span>
+                          <div className="mt-1 text-10 text-text-muted">
+                            Total messages: {total}
+                          </div>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="perPerson"
+                  name="Per person"
+                  stroke={PER_PERSON_COLOR}
+                  strokeWidth={2}
+                  fillOpacity={1}
+                  fill="url(#perPersonGradient)"
+                  dot={{ r: 2.5, fill: PER_PERSON_COLOR, strokeWidth: 0 }}
+                  activeDot={{ r: 4 }}
+                  label={renderMaxPerPersonLabel}
+                />
+              </AreaChart>
             ) : (
               <AreaChart
                 data={messagesData}

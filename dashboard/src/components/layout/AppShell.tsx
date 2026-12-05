@@ -118,7 +118,10 @@ export function AppShell() {
         <ConfirmDialog
           isOpen={confirmAiOpen}
           onClose={() => setConfirmAiOpen(false)}
-          onConfirm={confirmToggle}
+          onConfirm={() => {
+            confirmToggle();
+            setConfirmAiOpen(false);
+          }}
           title={paused ? "Resume AI Automation?" : "Pause AI Automation?"}
           description={
             paused

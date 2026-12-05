@@ -174,9 +174,18 @@ export function PaymentsPanel({
   // Submit add payment — shows confirmation guard for high amounts
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (balanceDue <= 0) {
+      toast.error("This order is already fully paid");
+      setIsAddFormOpen(false);
+      return;
+    }
     const parsedAmount = parseInt(newAmount, 10);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
       toast.error("Please enter a valid amount in whole rupees");
+      return;
+    }
+    if (parsedAmount > balanceDue) {
+      toast.error(`Amount exceeds balance due (₹${balanceDue.toLocaleString("en-IN")})`);
       return;
     }
 
@@ -294,20 +303,22 @@ export function PaymentsPanel({
             Payment Records {paymentsList.length > 0 && `(${paymentsList.length})`}
           </span>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (!isAddFormOpen) {
-                setNewKind(totalPaid > 0 ? "balance" : "advance");
-                if (balanceDue > 0 && !newAmount) setNewAmount(String(balanceDue));
-              }
-              setIsAddFormOpen(!isAddFormOpen);
-            }}
-            className="inline-flex items-center gap-1 text-12 font-semibold text-primary hover:text-primary-text transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isAddFormOpen ? "Cancel" : "Add Payment"}</span>
-          </button>
+          {paymentState !== "fully_paid" && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!isAddFormOpen) {
+                  setNewKind(totalPaid > 0 ? "balance" : "advance");
+                  if (balanceDue > 0 && !newAmount) setNewAmount(String(balanceDue));
+                }
+                setIsAddFormOpen(!isAddFormOpen);
+              }}
+              className="inline-flex items-center gap-1 text-12 font-semibold text-primary hover:text-primary-text transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAddFormOpen ? "Cancel" : "Add Payment"}</span>
+            </button>
+          )}
         </div>
 
         {/* Collapsible Add Custom Payment Form */}
@@ -354,6 +365,8 @@ export function PaymentsPanel({
                   type="number"
                   min="1"
                   step="1"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   required
                   placeholder="e.g. 1500"
                   value={newAmount}
