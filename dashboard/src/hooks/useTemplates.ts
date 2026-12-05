@@ -6,6 +6,8 @@ import {
   duplicateTemplate,
   fetchTemplateCategories,
   listTemplates,
+  submitTemplateToMeta,
+  syncTemplatesFromMeta,
   updateTemplate,
 } from "../api/templates.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
@@ -73,5 +75,27 @@ export function useDuplicateTemplate() {
   return useMutation({
     mutationFn: (id: string) => duplicateTemplate(id),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.templates.all }),
+  });
+}
+
+/** Admin only: POST /templates/sync — pull template status from Meta. */
+export function useSyncTemplates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => syncTemplatesFromMeta(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.templates.all }),
+  });
+}
+
+/** Admin only: POST /templates/:id/submit-to-meta. */
+export function useSubmitTemplateMeta() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, category, language }: { id: string; category?: string; language?: string }) =>
+      submitTemplateToMeta(id, {
+        ...(category !== undefined ? { category } : {}),
+        ...(language !== undefined ? { language } : {}),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.templates.all }),
   });
 }
