@@ -354,7 +354,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       const prevUniquePeople = num(prevMsgRows[0]?.prevUniquePeople);
       const prevPeopleMessaged = num((prevMsgRows[0] as any)?.prevPeopleMessaged ?? prevMsgRows[0]?.prevUniquePeople);
       const prevPeopleReplied = num((prevMsgRows[0] as any)?.prevPeopleReplied);
-      const prevPerPerson = prevUniquePeople > 0 ? Number((prevTotal / prevUniquePeople).toFixed(1)) : 0;
+
       const prevAutoReplies = num(prevMsgRows[0]?.prevAutoReplies);
 
       const days = istDaysInRange(fromDate, toDate);

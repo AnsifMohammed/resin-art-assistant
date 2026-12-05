@@ -64,7 +64,7 @@ export async function summarizeConversationMessages(
       .join("\n");
 
     const res = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: config.GEMINI_MODEL,
       contents: `Summarize this resin art studio customer conversation in 1-2 short sentences (max 160 chars). Focus on what the customer wants, custom details (size/colour/engraving), and current status (enquiry, waiting for address, ready to order, etc.).\n\n${transcript}`,
     });
 
@@ -141,7 +141,7 @@ Chat:
 ${transcript}`;
 
     const res = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: config.GEMINI_MODEL,
       contents: prompt,
       config: { responseMimeType: "application/json" },
     });
