@@ -34,6 +34,7 @@ const listQuerySchema = z.object({
   city: z.string().trim().max(80).optional().transform((v) => v || undefined),
   language: z.string().trim().max(40).optional().transform((v) => v || undefined),
   channel: z.enum(["whatsapp", "instagram"]).optional(),
+  type: z.enum(["all", "customer", "lead"]).default("all"),
   sort: z.enum(["recent", "spend", "orders", "name"]).default("recent"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(24),
@@ -54,6 +55,7 @@ const patchSchema = z.strictObject({
   isFavourite: z.boolean(),
   isPriority: z.boolean(),
   optedOut: z.boolean(),
+  contactTypeOverride: z.enum(["customer"]).nullable(),
 }).partial();
 
 function parseOrThrow<T extends z.ZodType>(schema: T, data: unknown, message: string): z.infer<T> {
@@ -135,6 +137,7 @@ export function toCustomerItem(row: ItemRow, now: Date = new Date()) {
     conversationState: row.conversationState ?? null,
     lastMessageAt: row.lastMessageAt ?? null,
     ordersCount,
+    contactType: c.contactTypeOverride === "customer" || ordersCount > 0 ? ("customer" as const) : ("lead" as const),
     totalSpend: Number(row.totalSpend ?? 0),
     lastOrderAt,
     segments: segmentsFor(
@@ -190,6 +193,8 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     const latest = latestConversation();
 
     const conditions: SQL[] = [segmentWhere(businessId, q.segment, { city: q.city, language: q.language }, stats)];
+    if (q.type === "customer") conditions.push(sql`${ordersCountSql(stats)} >= 1`);
+    if (q.type === "lead") conditions.push(sql`${ordersCountSql(stats)} = 0`);
     if (q.channel) conditions.push(eq(channels.type, q.channel));
     if (q.search) {
       const pattern = `%${escapeLike(q.search)}%`;
@@ -238,6 +243,11 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       customers: rows.map((r) => toCustomerItem(r as ItemRow, now)),
       pagination: { page: q.page, limit: q.limit, total: Number(totalRows[0]?.count ?? 0) },
       counts,
+      typeCounts: {
+        all: counts.all,
+        customers: counts.previous_buyers,
+        leads: counts.never_ordered,
+      },
     };
   });
 
@@ -259,7 +269,7 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
 
       const set: Partial<CustomerRow> = {};
       const changed: string[] = [];
-      for (const key of ["name", "city", "notes", "isFavourite", "isPriority"] as const) {
+      for (const key of ["name", "city", "notes", "isFavourite", "isPriority", "contactTypeOverride"] as const) {
         const value = input[key];
         if (value === undefined || value === existing[key]) continue;
         (set as Record<string, unknown>)[key] = value;

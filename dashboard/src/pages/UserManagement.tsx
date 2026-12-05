@@ -573,7 +573,10 @@ export default function UserManagement() {
       <ConfirmDialog
         isOpen={toDeactivate !== null}
         onClose={() => setToDeactivate(null)}
-        onConfirm={confirmDeactivate}
+        onConfirm={() => {
+          confirmDeactivate();
+          setToDeactivate(null);
+        }}
         title={`Deactivate ${toDeactivate?.name}?`}
         description="They won't be able to sign in."
         confirmLabel="Deactivate"

@@ -40,6 +40,7 @@ interface Answers {
   prevMsg: Record<string, number>;
   msgDaily: Array<Record<string, unknown>>;
   msgByChannel: Array<Record<string, unknown>>;
+  byPerson?: Array<Record<string, unknown>>;
   esc: Record<string, number | null>;
   prevEsc: Record<string, number | null>;
   reasons: Array<Record<string, unknown>>;
@@ -60,14 +61,19 @@ function baseAnswers(): Answers {
   return {
     msg: {
       total: 20, inbound: 12, outbound: 8, autoReplies: 6,
+      uniquePeople: 4,
       sentByAi: 6, sentByOwner: 1, sentByStaff: 1, sentBySystem: 0,
       deliveryFailed: 1, deliveryRead: 4,
     },
-    prevMsg: { prevTotal: 10, prevAutoReplies: 3 },
-    msgDaily: [{ date: "2026-10-02", inbound: 12, outbound: 8 }],
+    prevMsg: { prevTotal: 10, prevAutoReplies: 3, prevUniquePeople: 2 },
+    msgDaily: [{ date: "2026-10-02", inbound: 12, outbound: 8, people: 4 }],
     msgByChannel: [
-      { type: "whatsapp", inbound: 9, outbound: 6 },
-      { type: "instagram", inbound: 3, outbound: 2 },
+      { type: "whatsapp", inbound: 9, outbound: 6, people: 3 },
+      { type: "instagram", inbound: 3, outbound: 2, people: 1 },
+    ],
+    byPerson: [
+      { customerId: "c-1", name: "Riya Sharma", handleOrPhone: "919876540001", channelType: "whatsapp", inbound: 7, outbound: 5, total: 12 },
+      { customerId: "c-2", name: "Lakshmi Nair", handleOrPhone: "ig_user_lakshmi", channelType: "instagram", inbound: 5, outbound: 3, total: 8 },
     ],
     esc: { totalEscalations: 2, avgResolutionSeconds: 300 },
     prevEsc: { totalEscalations: 1, avgResolutionSeconds: 600 },
@@ -98,10 +104,11 @@ function answer(q: FakeQuery): any[] | undefined {
   const f = q.fields;
   switch (q.table) {
     case "messages":
-      if ("total" in f) return [answers.msg];
+      if ("total" in f && !("customerId" in f)) return [answers.msg];
       if ("prevTotal" in f) return [answers.prevMsg];
       if ("date" in f) return answers.msgDaily;
       if ("type" in f) return answers.msgByChannel;
+      if ("customerId" in f) return answers.byPerson ?? [];
       return undefined;
     case "escalations":
       if ("totalEscalations" in f) return [isPrevious(q, "escalations") ? answers.prevEsc : answers.esc];
@@ -155,7 +162,18 @@ describe("GET /analytics", () => {
     const body = res.json();
     expect(body.from).toBe(FROM);
     expect(body.to).toBe(TO);
-    expect(body.messages).toEqual({ total: 20, inbound: 12, outbound: 8 });
+    expect(body.messages).toEqual({
+      total: 20,
+      inbound: 12,
+      outbound: 8,
+      uniquePeople: 4,
+      perPerson: 5,
+      inboundPerPerson: 3,
+      outboundPerPerson: 2,
+    });
+    expect(body.messagesPerPerson).toBe(5);
+    expect(body.uniquePeople).toBe(4);
+    expect(Array.isArray(body.byPerson)).toBe(true);
     expect(body.autoReplies).toBe(6);
     expect(body.escalations).toBe(2);
     // autoReplies / (autoReplies + escalations), not / inbound
@@ -178,9 +196,9 @@ describe("GET /analytics", () => {
   it("zero-fills messagesDaily and revenue.daily for every IST day in range", async () => {
     const body = (await get()).json();
     expect(body.messagesDaily).toEqual([
-      { date: "2026-10-01", inbound: 0, outbound: 0 },
-      { date: "2026-10-02", inbound: 12, outbound: 8 },
-      { date: "2026-10-03", inbound: 0, outbound: 0 },
+      { date: "2026-10-01", inbound: 0, outbound: 0, people: 0, repliedPeople: 0, perPerson: 0 },
+      { date: "2026-10-02", inbound: 12, outbound: 8, people: 4, repliedPeople: 0, perPerson: 5 },
+      { date: "2026-10-03", inbound: 0, outbound: 0, people: 0, repliedPeople: 0, perPerson: 0 },
     ]);
     expect(body.revenue.daily).toEqual([
       { date: "2026-10-01", revenue: 1200, orders: 1 },

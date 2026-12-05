@@ -1235,6 +1235,7 @@ export default function BroadcastPage() {
             onSuccess: () => toast.success("Broadcast cancelled", { description: target.name }),
             onError: (err) => toast.error("Couldn't cancel broadcast", { description: err.message }),
           });
+          setToCancel(null);
         }}
         title="Cancel this broadcast?"
         description={
@@ -1260,6 +1261,7 @@ export default function BroadcastPage() {
             },
             onError: (err) => toast.error("Couldn't delete draft", { description: err.message }),
           });
+          setToDelete(null);
         }}
         title="Delete this draft?"
         description={`"${toDelete?.name ?? ""}" will be removed permanently.`}

@@ -321,3 +321,112 @@ export async function sendWhatsAppInteractiveList(
   }
   return { metaMessageId: mid };
 }
+
+const WA_API = `${WHATSAPP_API_HOST}/${WHATSAPP_API_VERSION}`;
+
+/**
+ * Fetch all message templates from the WhatsApp Business Account.
+ * GET /v21.0/{WABA_ID}/message_templates
+ */
+export async function fetchMetaTemplates(wabaId: string, token: string) {
+  const url = `${WA_API}/${wabaId}/message_templates?limit=100`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Meta API error ${res.status}: ${body}`);
+  }
+  const json = (await res.json()) as {
+    data: Array<{
+      name: string;
+      status: string;
+      category: string;
+      language: string;
+      id: string;
+      components?: unknown[];
+      rejected_reason?: string;
+    }>;
+    paging?: { next?: string };
+  };
+  return json.data ?? [];
+}
+
+/**
+ * Submit (create) a message template on Meta's platform.
+ * POST /v21.0/{WABA_ID}/message_templates
+ */
+export async function submitTemplateToMeta(
+  wabaId: string,
+  token: string,
+  template: {
+    name: string;
+    category: "MARKETING" | "UTILITY" | "AUTHENTICATION";
+    language: string;
+    body: string;
+  },
+) {
+  const url = `${WA_API}/${wabaId}/message_templates`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: template.name,
+      category: template.category,
+      language: template.language,
+      components: [{ type: "BODY", text: template.body }],
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Meta API error ${res.status}: ${body}`);
+  }
+  return (await res.json()) as { id: string; status: string };
+}
+
+/**
+ * Send an approved template message to a customer.
+ * POST /v21.0/{phoneNumberId}/messages
+ */
+export async function sendWhatsAppTemplate(
+  phoneNumberId: string,
+  token: string,
+  to: string,
+  templateName: string,
+  languageCode: string,
+  variables?: string[],
+) {
+  const components: unknown[] = [];
+  if (variables?.length) {
+    components.push({
+      type: "body",
+      parameters: variables.map((v) => ({ type: "text", text: v })),
+    });
+  }
+
+  const res = await fetch(`${WA_API}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        ...(components.length ? { components } : {}),
+      },
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Meta API error ${res.status}: ${body}`);
+  }
+  return (await res.json()) as { messages: Array<{ id: string }> };
+}

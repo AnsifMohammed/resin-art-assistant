@@ -1388,7 +1388,10 @@ export default function Catalogue() {
       <ConfirmDialog
         isOpen={productToDelete !== null}
         onClose={() => setProductToDelete(null)}
-        onConfirm={confirmDeleteProduct}
+        onConfirm={() => {
+          void confirmDeleteProduct();
+          setProductToDelete(null);
+        }}
         title="Delete product?"
         description="The assistant will stop quoting this product."
         confirmLabel="Delete"

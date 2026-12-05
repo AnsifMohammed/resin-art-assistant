@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, AlertTriangle, CheckCircle2, PauseCircle, PlayCircle, ShoppingBag } from "lucide-react";
+import { ArrowLeft, AlertTriangle, CheckCircle2, PauseCircle, PlayCircle, RefreshCw, ShoppingBag, Sparkles, Tag } from "lucide-react";
 import { escalationReasonLabel } from "../../lib/escalationReasons.ts";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
 import { ConfirmDialog } from "../shared/ConfirmDialog.tsx";
 import { TagBadge } from "../ui/Badge.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
+import { Modal } from "../ui/Modal.tsx";
 import { useToast } from "../ui/Toast.tsx";
 import { useAuth } from "../../hooks/useAuth.ts";
 import {
@@ -16,11 +17,13 @@ import {
   useSendCatalogue,
   useResolve,
   useResumeConversation,
+  useSummarizeConversation,
+  useUpdateConversationTag,
 } from "../../hooks/useConversations.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { useSocketEvent } from "../../hooks/useSocket.ts";
-import { customerLabel, formatDayLabel, windowTimeLeft } from "../../lib/format.ts";
-import type { ConversationDetail, Message } from "../../types/index.ts";
+import { customerLabel, formatDayLabel, humanize, windowTimeLeft } from "../../lib/format.ts";
+import { CONV_TAGS, type ConvTag, type ConversationDetail, type Message } from "../../types/index.ts";
 import { ConvStateChip } from "./ConvStateChip.tsx";
 import { MessageBubble } from "./MessageBubble.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
@@ -109,7 +112,12 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
   const reply = useReply(conversation.id);
   const sendCatalogue = useSendCatalogue(conversation.id);
   const resolve = useResolve(conversation.id);
+  const updateTag = useUpdateConversationTag(conversation.id);
+  const summarize = useSummarizeConversation();
   const [confirmResolve, setConfirmResolve] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryText, setSummaryText] = useState(conversation.aiSummary ?? "");
+  const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -204,6 +212,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
   const handleCreateOrder = useCallback(() => {
     const params = new URLSearchParams({
       createOrder: "1",
+      conversationId: conversation.id,
       customerName: conversation.customer.name ?? conversation.customer.handleOrPhone ?? "",
       customerPhone: conversation.customer.handleOrPhone ?? "",
       channel: conversation.channelType,
@@ -280,6 +289,83 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Mark Category / Follow-up button */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setTagMenuOpen((v) => !v)}
+                className={headerButton}
+                title="Mark conversation category or Follow-up"
+              >
+                <Tag className="h-3.5 w-3.5 shrink-0 text-violet-500" aria-hidden />
+                <span className="hidden lg:inline">
+                  {conversation.tag ? humanize(conversation.tag) : "Category"}
+                </span>
+              </button>
+              {tagMenuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 z-40 w-44 rounded-xl border border-border bg-surface p-1 shadow-xl">
+                  {CONV_TAGS.map((t) => {
+                    const active = conversation.tag === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setTagMenuOpen(false);
+                          updateTag.mutate(active ? null : (t as ConvTag), {
+                            onSuccess: () =>
+                              toast({
+                                variant: "success",
+                                title: active ? "Category cleared" : `Marked as ${humanize(t)}`,
+                              }),
+                          });
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-12 font-medium transition-colors cursor-pointer flex items-center justify-between ${
+                          active
+                            ? "bg-primary/15 text-primary font-semibold"
+                            : "text-text hover:bg-surface-muted"
+                        }`}
+                      >
+                        <span>{humanize(t)}</span>
+                        {active && <span className="text-[10px]">✓</span>}
+                      </button>
+                    );
+                  })}
+                  {conversation.tag && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTagMenuOpen(false);
+                        updateTag.mutate(null);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 mt-0.5 border-t border-border text-11 text-text-muted hover:text-text cursor-pointer"
+                    >
+                      Clear category
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Summarize icon button */}
+            <button
+              type="button"
+              onClick={() => {
+                setSummaryOpen(true);
+                setSummaryText(conversation.aiSummary ?? "");
+                if (!conversation.aiSummary) {
+                  summarize.mutate(conversation.id, {
+                    onSuccess: (res) => setSummaryText(res.summary),
+                  });
+                }
+              }}
+              className={headerButton}
+              title="Summarize conversation"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+              <span className="hidden lg:inline">Summary</span>
+            </button>
+
             {isAdmin && (
               <button
                 type="button"
@@ -374,11 +460,63 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
       <ConfirmDialog
         isOpen={confirmResolve}
         onClose={() => setConfirmResolve(false)}
-        onConfirm={handleResolve}
+        onConfirm={() => {
+          handleResolve();
+          setConfirmResolve(false);
+        }}
         title="Resolve conversation?"
         description="This hands the chat back to the AI assistant. Routine questions will be answered automatically again."
         confirmLabel="Confirm & hand to AI"
       />
+
+      <Modal
+        open={summaryOpen}
+        onClose={() => setSummaryOpen(false)}
+        title={`Summary — ${name}`}
+        description={`${conversation.channelType === "whatsapp" ? "WhatsApp" : "Instagram"} conversation`}
+        className="sm:max-w-lg bg-surface text-text border border-border"
+      >
+        <div className="p-5 space-y-4">
+          <div className="rounded-xl border border-border bg-surface-muted/70 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-11 font-semibold uppercase tracking-wider text-primary">
+                <Sparkles className="h-3.5 w-3.5" />
+                AI Summary
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  summarize.mutate(conversation.id, {
+                    onSuccess: (res) => {
+                      setSummaryText(res.summary);
+                      toast({ variant: "success", title: "Summary updated" });
+                    },
+                  })
+                }
+                disabled={summarize.isPending}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-11 font-medium text-text hover:bg-surface-muted cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${summarize.isPending ? "animate-spin" : ""}`} />
+                {summarize.isPending ? "Summarizing…" : "Refresh"}
+              </button>
+            </div>
+            <p className="text-13 leading-relaxed text-text">
+              {summarize.isPending && !summaryText
+                ? "Generating AI summary…"
+                : summaryText || "No messages to summarize yet."}
+            </p>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setSummaryOpen(false)}
+              className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-12 font-semibold hover:bg-amber-600 cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </Modal>
     </section>
   );
 }

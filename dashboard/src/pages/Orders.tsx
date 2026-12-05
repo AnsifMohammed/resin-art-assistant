@@ -26,7 +26,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "../api/client.ts";
 import { ChannelIcon } from "../components/shared/ChannelIcon.tsx";
+import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { Skeleton } from "../components/shared/Skeleton.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { PaymentsPanel } from "../components/orders/PaymentsPanel.tsx";
@@ -140,55 +142,55 @@ export function getOrderDueMilestone(order: DbOrder): DueMilestone | null {
       type: "overdue",
       label: `Overdue (${Math.abs(remainingDays)}d)`,
       badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-rose-500 dark:border-l-rose-400 bg-rose-500/[0.04]",
+      borderClass: "border-border/80 bg-rose-500/[0.04]",
       dotClass: "bg-rose-500",
       pingClass: "bg-rose-400",
     };
   }
 
-  // 2. Due Today — static red left border, ping dot on badge only
+  // 2. Due Today — ping dot on badge only
   if (remainingDays === 0) {
     return {
       type: "today",
       label: "Due Today",
       badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-rose-500 dark:border-l-rose-400 bg-rose-500/[0.04]",
+      borderClass: "border-border/80 bg-rose-500/[0.04]",
       dotClass: "bg-rose-500",
       pingClass: "bg-rose-400",
     };
   }
 
-  // 3. 1 Day Remaining — amber left border, ping dot
+  // 3. 1 Day Remaining — ping dot
   if (remainingDays === 1) {
     return {
       type: "1d",
       label: "1 day left",
       badgeClass: "bg-amber-600/15 text-amber-800 dark:text-amber-300 border-amber-600/40",
-      borderClass: "border-border/80 border-l-4 border-l-amber-600 dark:border-l-amber-500 bg-amber-600/[0.04]",
+      borderClass: "border-border/80 bg-amber-600/[0.04]",
       dotClass: "bg-amber-600",
       pingClass: "bg-amber-400",
     };
   }
 
-  // 4. 2 Days Remaining — orange left border, ping dot
+  // 4. 2 Days Remaining — ping dot
   if (remainingDays === 2) {
     return {
       type: "2d",
       label: "2 days left",
       badgeClass: "bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-orange-500 dark:border-l-orange-400 bg-orange-500/[0.03]",
+      borderClass: "border-border/80 bg-orange-500/[0.03]",
       dotClass: "bg-orange-500",
       pingClass: "bg-orange-400",
     };
   }
 
-  // 5. 7 Days Remaining — subtle amber left border, no ping
+  // 5. 7 Days Remaining — no ping
   if (remainingDays === 7) {
     return {
       type: "7d",
       label: "7 days left",
       badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
-      borderClass: "border-border/80 border-l-4 border-l-amber-400 dark:border-l-amber-500",
+      borderClass: "border-border/80",
       dotClass: "bg-amber-500",
       pingClass: "",
     };
@@ -200,7 +202,7 @@ export function getOrderDueMilestone(order: DbOrder): DueMilestone | null {
       type: "midpoint",
       label: "Midpoint",
       badgeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
-      borderClass: "border-border/80 border-l-4 border-l-blue-400 dark:border-l-blue-500",
+      borderClass: "border-border/80",
       dotClass: "bg-blue-500",
       pingClass: "",
     };
@@ -1068,9 +1070,16 @@ export default function Orders() {
   const [createDeliveryCharge, setCreateDeliveryCharge] = useState<number | string>("");
   const [createDiscountAmount, setCreateDiscountAmount] = useState<number | string>("");
   const [createCustomerNotes, setCreateCustomerNotes] = useState("");
+  const [createFulfillmentType, setCreateFulfillmentType] = useState<"delivery" | "pickup">("delivery");
+  const [createInvoiceType, setCreateInvoiceType] = useState<"normal" | "gst">("normal");
+  const [createCustomerGstin, setCreateCustomerGstin] = useState("");
+  const [createGstRate, setCreateGstRate] = useState<number>(18);
+  const [createConversationId, setCreateConversationId] = useState<string | null>(null);
+  const [isAutoPopulating, setIsAutoPopulating] = useState(false);
   const [createItems, setCreateItems] = useState<ItemRow[]>([
     { productName: "", productDescription: "", quantity: 1, unitPrice: "" },
   ]);
+  const [showCreateConfirm, setShowCreateConfirm] = useState(false);
 
   // Edit Order Details & Items State (inside SlideOver)
   const [isEditingDetails, setIsEditingDetails] = useState(false);
@@ -1129,6 +1138,11 @@ export default function Orders() {
     setCreateDeliveryCharge("");
     setCreateDiscountAmount("");
     setCreateCustomerNotes("");
+    setCreateFulfillmentType("delivery");
+    setCreateInvoiceType("normal");
+    setCreateCustomerGstin("");
+    setCreateGstRate(18);
+    setCreateConversationId(null);
     setCreateItems([
       { productName: "", productDescription: "", quantity: 1, unitPrice: "" },
     ]);
@@ -1171,11 +1185,51 @@ export default function Orders() {
     const phone = searchParams.get("customerPhone") ?? "";
     const channel = (searchParams.get("channel") ?? "whatsapp") as "whatsapp" | "instagram";
     const cid = searchParams.get("customerId");
-    if (name) {
+    const convId = searchParams.get("conversationId");
+    if (name || convId) {
       setCreateCustomerName(name);
       setCreateCustomerPhone(phone);
       setCreateChannel(channel);
       if (cid) setSelectedCustomerId(cid);
+      if (convId) {
+        setCreateConversationId(convId);
+        setIsAutoPopulating(true);
+        void api
+          .get<{
+            draft: {
+              customerName?: string;
+              customerPhone?: string | null;
+              shippingAddress?: string | null;
+              fulfillmentType?: "pickup" | "delivery";
+              summary?: string;
+              productName?: string | null;
+              customizationsNote?: string | null;
+            };
+          }>(`/conversations/${convId}/order-draft`)
+          .then(({ draft }) => {
+            if (draft.customerName) setCreateCustomerName(draft.customerName);
+            if (draft.customerPhone) setCreateCustomerPhone(draft.customerPhone);
+            if (draft.shippingAddress) setCreateShippingAddress(draft.shippingAddress);
+            if (draft.fulfillmentType) setCreateFulfillmentType(draft.fulfillmentType);
+            if (draft.summary) setCreateCustomerNotes(draft.summary);
+            if (draft.productName) {
+              setCreateItems((prev) =>
+                prev.length === 1 && !prev[0]?.productName
+                  ? [
+                      {
+                        productName: draft.productName || "",
+                        productDescription: draft.customizationsNote || "",
+                        quantity: 1,
+                        unitPrice: "",
+                      },
+                    ]
+                  : prev,
+              );
+            }
+          })
+          .catch(() => {})
+          .finally(() => setIsAutoPopulating(false));
+      }
       setIsCreateOpen(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1385,7 +1439,19 @@ export default function Orders() {
       toast.error("Please enter at least one item with a product name");
       return;
     }
+    setShowCreateConfirm(true);
+  };
 
+  const ongoingOrdersForCustomer = useMemo(() => {
+    if (!selectedCustomerId || !data?.orders) return [];
+    return data.orders.filter(
+      (o) => o.customerId === selectedCustomerId && o.status !== "delivered" && o.status !== "cancelled",
+    );
+  }, [selectedCustomerId, data?.orders]);
+
+  const executeCreateOrder = async () => {
+    if (createOrderMutation.isPending) return;
+    const validItems = createItems.filter((it) => it.productName.trim().length > 0);
     try {
       const res = await createOrderMutation.mutateAsync({
         customerName: createCustomerName.trim(),
@@ -1393,10 +1459,15 @@ export default function Orders() {
         customerEmail: createCustomerEmail.trim() || undefined,
         channel: createChannel,
         customerId: selectedCustomerId ?? undefined,
-        shippingAddress: createShippingAddress.trim() || undefined,
-        courier: createCourier.trim() || undefined,
+        conversationId: createConversationId ?? undefined,
+        fulfillmentType: createFulfillmentType,
+        invoiceType: createInvoiceType,
+        customerGstin: createInvoiceType === "gst" ? createCustomerGstin.trim() || undefined : undefined,
+        gstRate: createInvoiceType === "gst" ? createGstRate : 0,
+        shippingAddress: createFulfillmentType === "pickup" ? undefined : createShippingAddress.trim() || undefined,
+        courier: createFulfillmentType === "pickup" ? undefined : createCourier.trim() || undefined,
         expectedDeliveryDate: createExpectedDate.trim() || undefined,
-        deliveryCharge: parseFloat(String(createDeliveryCharge)) || 0,
+        deliveryCharge: createFulfillmentType === "pickup" ? 0 : parseFloat(String(createDeliveryCharge)) || 0,
         discountAmount: parseFloat(String(createDiscountAmount)) || 0,
         customerNotes: createCustomerNotes.trim() || undefined,
         items: validItems.map((it) => ({
@@ -1415,6 +1486,8 @@ export default function Orders() {
       });
     } catch (err: unknown) {
       toast.error("Failed to create order", { description: errorMessage(err) });
+    } finally {
+      setShowCreateConfirm(false);
     }
   };
 
@@ -2173,43 +2246,143 @@ export default function Orders() {
 
               {/* Delivery & Notes */}
               <div className="space-y-3 p-4 rounded-xl border border-border bg-surface-muted">
-                <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Delivery & Logistics</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                    Fulfillment, Billing & Notes
+                  </p>
+                  {isAutoPopulating && (
+                    <span className="inline-flex items-center gap-1 text-11 text-primary font-medium">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Auto-filling from chat…
+                    </span>
+                  )}
+                </div>
+
+                {/* Order Type: Delivery vs Pickup */}
                 <div>
-                  <label className="text-11 font-medium text-text">Shipping Address</label>
+                  <label className="text-11 font-medium text-text">Order Type</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    {(["delivery", "pickup"] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setCreateFulfillmentType(type)}
+                        className={`px-3 py-2 rounded-lg border text-12 font-semibold capitalize transition-colors cursor-pointer ${
+                          createFulfillmentType === type
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-surface text-text-muted border-border hover:text-text"
+                        }`}
+                      >
+                        {type === "pickup" ? "Studio Pickup" : "Home Delivery"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Invoice Option: Normal vs GST + Ready by for pickup */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-11 font-medium text-text">Invoice Type</label>
+                    <div className="mt-1 grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: "normal", label: "Normal" },
+                          { id: "gst", label: "GST" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setCreateInvoiceType(opt.id)}
+                          className={`px-2.5 py-2 rounded-lg border text-12 font-semibold transition-colors cursor-pointer ${
+                            createInvoiceType === opt.id
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-surface text-text-muted border-border hover:text-text"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {createFulfillmentType === "pickup" && (
+                    <div>
+                      <label className="text-11 font-medium text-text">Ready by Date</label>
+                      <input
+                        type="date"
+                        value={createExpectedDate}
+                        onChange={(e) => setCreateExpectedDate(e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
+                  {createInvoiceType === "gst" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-11 font-medium text-text">GST %</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="28"
+                          value={createGstRate}
+                          onChange={(e) => setCreateGstRate(Number(e.target.value) || 0)}
+                          className="mt-1 w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-12 text-text"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-11 font-medium text-text">Customer GSTIN</label>
+                        <input
+                          type="text"
+                          placeholder="Optional"
+                          value={createCustomerGstin}
+                          onChange={(e) => setCreateCustomerGstin(e.target.value)}
+                          className="mt-1 w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-12 text-text"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {createFulfillmentType === "delivery" && (
+                  <>
+                    <div>
+                      <label className="text-11 font-medium text-text">Shipping Address</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Street, Area, City, Pin Code"
+                        value={createShippingAddress}
+                        onChange={(e) => setCreateShippingAddress(e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-11 font-medium text-text">Courier Partner</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Shiprocket (DTDC)"
+                          value={createCourier}
+                          onChange={(e) => setCreateCourier(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-11 font-medium text-text">Expected Delivery Date</label>
+                        <input
+                          type="date"
+                          value={createExpectedDate}
+                          onChange={(e) => setCreateExpectedDate(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+                <div>
+                  <label className="text-11 font-medium text-text">Order Notes (Summary)</label>
                   <textarea
                     rows={2}
-                    placeholder="Street, Area, City, Pin Code"
-                    value={createShippingAddress}
-                    onChange={(e) => setCreateShippingAddress(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-11 font-medium text-text">Courier Partner</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Shiprocket (DTDC)"
-                      value={createCourier}
-                      onChange={(e) => setCreateCourier(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-11 font-medium text-text">Expected Delivery Date</label>
-                    <input
-                      type="date"
-                      value={createExpectedDate}
-                      onChange={(e) => setCreateExpectedDate(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-11 font-medium text-text">Customer Notes</label>
-                  <input
-                    type="text"
-                    placeholder="Special requests or packaging instructions"
+                    placeholder="Chat summary, customization details, or packaging instructions"
                     value={createCustomerNotes}
                     onChange={(e) => setCreateCustomerNotes(e.target.value)}
                     className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
@@ -2524,30 +2697,38 @@ export default function Orders() {
 
                 {/* Delivery & Logistics */}
                 <div className="space-y-3 p-4 rounded-xl border border-border bg-surface-muted">
-                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Delivery & Logistics</p>
-                  <div>
-                    <label className="text-11 font-medium text-text">Shipping Address</label>
-                    <textarea
-                      rows={2}
-                      placeholder="Street, Area, City, Pin Code"
-                      value={editShippingAddress}
-                      onChange={(e) => setEditShippingAddress(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                    {liveActiveOrder.fulfillmentType === "pickup" ? "Pickup Details" : "Delivery & Logistics"}
+                  </p>
+                  {liveActiveOrder.fulfillmentType !== "pickup" && (
                     <div>
-                      <label className="text-11 font-medium text-text">Courier Partner</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Shiprocket (DTDC)"
-                        value={editCourier}
-                        onChange={(e) => setEditCourier(e.target.value)}
+                      <label className="text-11 font-medium text-text">Shipping Address</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Street, Area, City, Pin Code"
+                        value={editShippingAddress}
+                        onChange={(e) => setEditShippingAddress(e.target.value)}
                         className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
                       />
                     </div>
+                  )}
+                  <div className={liveActiveOrder.fulfillmentType === "pickup" ? "" : "grid grid-cols-2 gap-3"}>
+                    {liveActiveOrder.fulfillmentType !== "pickup" && (
+                      <div>
+                        <label className="text-11 font-medium text-text">Courier Partner</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Shiprocket (DTDC)"
+                          value={editCourier}
+                          onChange={(e) => setEditCourier(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="text-11 font-medium text-text">Expected Delivery Date</label>
+                      <label className="text-11 font-medium text-text">
+                        {liveActiveOrder.fulfillmentType === "pickup" ? "Ready by Date" : "Expected Delivery Date"}
+                      </label>
                       <input
                         type="date"
                         value={editExpectedDate}
@@ -2556,6 +2737,7 @@ export default function Orders() {
                       />
                     </div>
                   </div>
+                  {liveActiveOrder.fulfillmentType !== "pickup" && (
                   <div>
                     <label className="text-11 font-medium text-text">Tracking ID</label>
                     <input
@@ -2566,6 +2748,7 @@ export default function Orders() {
                       className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
+                  )}
                   <div>
                     <label className="text-11 font-medium text-text">Customer Notes</label>
                     <input
@@ -2650,7 +2833,7 @@ export default function Orders() {
                     {liveActiveOrder.expectedDeliveryDate && (
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <p className="text-11 text-text-muted flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> Due: {formatDueDate(liveActiveOrder.expectedDeliveryDate)} ({liveActiveOrder.expectedDeliveryDate})
+                          <Clock className="w-3 h-3" /> {liveActiveOrder.fulfillmentType === "pickup" ? "Ready by:" : "Due:"} {formatDueDate(liveActiveOrder.expectedDeliveryDate)} ({liveActiveOrder.expectedDeliveryDate})
                         </p>
                         {(() => {
                           const ms = getOrderDueMilestone(liveActiveOrder);
@@ -2989,6 +3172,31 @@ export default function Orders() {
         order={progressModalOrder}
         onClose={() => setProgressModalOrder(null)}
       />
+      <ConfirmDialog
+        isOpen={showCreateConfirm}
+        onClose={() => setShowCreateConfirm(false)}
+        onConfirm={() => void executeCreateOrder()}
+        title={ongoingOrdersForCustomer.length > 0 ? "Customer has ongoing orders" : "Confirm new order"}
+        description={
+          ongoingOrdersForCustomer.length > 0
+            ? `${createCustomerName} already has ${ongoingOrdersForCustomer.length} ongoing order${ongoingOrdersForCustomer.length > 1 ? "s" : ""}. Are you sure you want to create another?`
+            : `Create a new order for ${createCustomerName} — ₹${createTotal.toLocaleString("en-IN")}?`
+        }
+        confirmLabel="Create Order"
+        tone={ongoingOrdersForCustomer.length > 0 ? "warning" : "primary"}
+      >
+        {ongoingOrdersForCustomer.length > 0 && (
+          <ul className="space-y-1.5 max-h-32 overflow-y-auto">
+            {ongoingOrdersForCustomer.map((o) => (
+              <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted px-3 py-2 text-12">
+                <span className="font-semibold text-text">#{o.orderNo}</span>
+                <span className="capitalize text-text-muted">{o.status.replace(/_/g, " ")}</span>
+                <span className="font-outfit font-bold text-text tabular-nums">₹{Number(o.totalAmount).toLocaleString("en-IN")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
