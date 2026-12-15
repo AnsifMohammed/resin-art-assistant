@@ -5,9 +5,9 @@ import {
   LayoutDashboard,
   Inbox,
   AlertOctagon,
-  ShoppingBag,
   Users,
-  Layers,
+  CheckSquare,
+  Clock,
   Send,
   FileText,
   BookOpen,
@@ -24,10 +24,10 @@ import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
 
 import { useAuth } from "../../context/AuthContext.tsx";
+import { canAccessRoute } from "../../guards/permissions.ts";
 import { useTheme } from "../../context/ThemeContext.tsx";
 import { useConversations } from "../../hooks/useConversations.ts";
 import { customerLabel, humanize } from "../../lib/format.ts";
-import { useOrders } from "../../hooks/useOrders.ts";
 import type { AutomationControl } from "./AppShell.tsx";
 
 interface CommandPaletteProps {
@@ -44,18 +44,19 @@ interface NavCommand {
 }
 
 const NAV_COMMANDS: NavCommand[] = [
+  { to: "/super-admin", label: "Executive Dashboard", icon: LayoutDashboard, adminOnly: true },
   { to: "/analytics", label: "Analytics Dashboard", icon: LayoutDashboard, adminOnly: true },
-  { to: "/inbox", label: "Inbox", icon: Inbox, adminOnly: true },
+  { to: "/inbox", label: "Inbox", icon: Inbox, adminOnly: false },
   { to: "/escalations", label: "Escalations Queue", icon: AlertOctagon, adminOnly: false },
-  { to: "/orders", label: "Orders", icon: ShoppingBag, adminOnly: true },
-  { to: "/customers", label: "Customers", icon: Users, adminOnly: true },
-  { to: "/catalogue", label: "Product Catalogue", icon: Layers, adminOnly: true },
+  { to: "/customers", label: "Leads", icon: Users, adminOnly: true },
+  { to: "/tasks", label: "Tasks & KPIs", icon: CheckSquare, adminOnly: false },
+  { to: "/hr", label: "HR Portal", icon: Clock, adminOnly: false },
   { to: "/broadcast", label: "Broadcast Messages", icon: Send, adminOnly: true },
   { to: "/templates", label: "Templates", icon: FileText, adminOnly: true },
   { to: "/ig-comments", label: "Instagram Comments", icon: InstagramIcon, adminOnly: true },
   { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen, adminOnly: true },
   { to: "/audit-log", label: "Audit Log", icon: ClipboardList, adminOnly: true },
-  { to: "/users", label: "Staff & Users", icon: UserCheck, adminOnly: true },
+  { to: "/users", label: "Users", icon: UserCheck, adminOnly: true },
   { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
@@ -69,13 +70,12 @@ const CONVERSATION_SEARCH_LIMIT = 100;
 
 export function CommandPalette({ open, setOpen, automation }: CommandPaletteProps) {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { role, isAdmin } = useAuth();
   const { toggleTheme, resolvedTheme } = useTheme();
   const [search, setSearch] = useState("");
 
   // Admin only (the endpoints are 403 for staff), and only while the palette is open.
   const conversations = useConversations({ limit: CONVERSATION_SEARCH_LIMIT }, { enabled: isAdmin && open });
-  const ordersQuery = useOrders(undefined, { enabled: isAdmin && open });
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -99,7 +99,7 @@ export function CommandPalette({ open, setOpen, automation }: CommandPaletteProp
     setOpen(false);
   }
 
-  const navCommands = NAV_COMMANDS.filter((c) => isAdmin || !c.adminOnly);
+  const navCommands = NAV_COMMANDS.filter((c) => canAccessRoute(role, c.to));
   const conversationRows = conversations.data?.conversations ?? [];
 
   return (
@@ -199,26 +199,6 @@ export function CommandPalette({ open, setOpen, automation }: CommandPaletteProp
                     </Command.Item>
                   ))
                 )}
-              </Command.Group>
-            )}
-
-            {/* Real Orders */}
-            {isAdmin && (
-              <Command.Group heading="Recent Orders" className="text-xs font-semibold text-text-muted px-2 py-1 mt-2">
-                {(ordersQuery.data?.orders || []).slice(0, 4).map((o) => (
-                  <Command.Item
-                    key={o.id}
-                    value={`${o.orderNo} ${o.customerName}`}
-                    onSelect={() => runCommand(() => navigate("/orders"))}
-                    className={ROW_CLASS}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold">#{o.orderNo}</span>
-                      <span className="text-xs text-text-muted">{o.customerName}</span>
-                    </div>
-                    <span className="text-xs font-medium">₹{Number(o.totalAmount).toLocaleString("en-IN")}</span>
-                  </Command.Item>
-                ))}
               </Command.Group>
             )}
           </Command.List>

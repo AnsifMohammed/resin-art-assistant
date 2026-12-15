@@ -96,7 +96,7 @@ function mapServerError(err: unknown): { fields: FieldErrors; message: string | 
         fields,
         message:
           d.count !== undefined && d.max !== undefined
-            ? `This audience has ${d.count} customers; a broadcast can reach at most ${d.max}. Narrow the segment or filters.`
+            ? `This audience has ${d.count} candidates; a broadcast can reach at most ${d.max}. Narrow the segment or filters.`
             : err.message,
       };
     }
@@ -467,8 +467,8 @@ export default function BroadcastPage() {
     setFieldErrors(errors);
     let message: string | null = null;
     if (action !== "draft") {
-      if (audienceEmpty) message = "No WhatsApp customers match this audience.";
-      else if (audienceTooLarge) message = `This audience has ${count} customers; the limit is ${max}. Narrow it down.`;
+      if (audienceEmpty) message = "No WhatsApp candidates match this audience.";
+      else if (audienceTooLarge) message = `This audience has ${count} candidates; the limit is ${max}. Narrow it down.`;
     }
     setFormError(message);
     return Object.keys(errors).length === 0 && !message;
@@ -500,9 +500,9 @@ export default function BroadcastPage() {
             : "Draft saved";
       const description =
         b.status === "scheduled" && b.scheduledAt
-          ? `Goes out ${formatDateTime(b.scheduledAt)} to about ${count ?? 0} customers`
+          ? `Goes out ${formatDateTime(b.scheduledAt)} to about ${count ?? 0} candidates`
           : b.status === "sending"
-            ? `Sending to ${count ?? 0} customers on WhatsApp`
+            ? `Sending to ${count ?? 0} candidates on WhatsApp`
             : b.name;
       toast.success(title, { description });
       resetComposer();
@@ -574,7 +574,7 @@ export default function BroadcastPage() {
           </span>
         </h1>
         <p className="text-13 text-text-muted mt-0.5">
-          Send pre-approved festival promotions, collection launches, and updates to customer segments
+          Send pre-approved job openings, interview drives and candidate updates to lead-stage segments
         </p>
       </div>
 
@@ -684,7 +684,7 @@ export default function BroadcastPage() {
                 onChange={(e) => setExcludeComplaints(e.target.checked)}
                 className="w-4 h-4 rounded text-primary focus:ring-primary cursor-pointer"
               />
-              <span>Exclude customers who complained or asked for a refund</span>
+              <span>Exclude candidates who raised a complaint</span>
             </label>
           </div>
 
@@ -696,7 +696,7 @@ export default function BroadcastPage() {
           >
             <div>
               <p className="text-12 font-medium text-text-muted">Estimated Audience Reach</p>
-              <p className="text-28 font-bold font-outfit text-text tabular-nums tracking-tight flex items-center gap-2">
+              <div className="text-28 font-bold font-outfit text-text tabular-nums tracking-tight flex items-center gap-2">
                 {audience.isPending ? (
                   <Skeleton className="h-8 w-24" />
                 ) : audience.isError ? (
@@ -709,7 +709,7 @@ export default function BroadcastPage() {
                     )}
                   </>
                 )}
-              </p>
+              </div>
             </div>
             {max !== undefined && (
               <span className="p-3 rounded-xl bg-primary text-primary-foreground font-bold text-14 whitespace-nowrap">
@@ -726,7 +726,7 @@ export default function BroadcastPage() {
           {audienceEmpty && (
             <p className="-mt-3 text-12 font-medium text-danger flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-              No WhatsApp customers match this audience.
+              No WhatsApp candidates match this audience.
             </p>
           )}
 
@@ -734,7 +734,7 @@ export default function BroadcastPage() {
           <div className="p-3 rounded-lg border border-border/50 bg-surface-muted/50 flex items-start gap-2 text-11 text-text-muted">
             <Info className="w-4 h-4 text-text-muted shrink-0 mt-0.5" />
             <span>
-              WhatsApp only · opted-out customers are always excluded. Customers who reply STOP are opted out
+              WhatsApp only · opted-out candidates are always excluded. Candidates who reply STOP are opted out
               automatically.
             </span>
           </div>
@@ -843,7 +843,7 @@ export default function BroadcastPage() {
                         <input
                           type="text"
                           disabled
-                          value="Filled per customer"
+                          value="Filled per candidate"
                           className="w-full p-2 rounded-lg border border-border bg-surface-muted/60 text-text-muted cursor-not-allowed"
                         />
                       </div>

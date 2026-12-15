@@ -422,7 +422,7 @@ export default function Escalations() {
         <table className="w-full text-left text-13">
           <thead className="sticky top-0 z-[1] bg-surface-muted border-b border-border text-11 uppercase font-semibold text-text-muted">
             <tr>
-              <th className="p-3.5">Customer</th>
+              <th className="p-3.5">Candidate</th>
               <th className="p-3.5">Channel</th>
               <th className="p-3.5">Reason</th>
               <th className="p-3.5">Excerpt</th>
@@ -507,7 +507,7 @@ export default function Escalations() {
           </h1>
           <p className="text-13 text-text-muted mt-0.5">
             {isAdmin
-              ? "Customer inquiries requiring human review, custom pricing, or approvals"
+              ? "Candidate conversations needing human review"
               : "Escalations assigned to you or waiting for someone"}
           </p>
         </div>

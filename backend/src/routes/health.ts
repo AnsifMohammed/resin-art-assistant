@@ -1,9 +1,23 @@
 import type { FastifyInstance } from "fastify";
+import postgres from "postgres";
 import { config } from "../config.ts";
-import { sql } from "../db/index.ts";
+import { dbSsl } from "../db/index.ts";
 
-// Generous enough for a cold serverless (Neon) connection, short enough for uptime monitors.
-const DB_CHECK_TIMEOUT_MS = 5000;
+// Short timeout & dedicated 1-connection pool so /health never queues behind a saturated app pool.
+const DB_CHECK_TIMEOUT_MS = 3000;
+
+const healthSql = postgres(config.DATABASE_URL, {
+  max: 1,
+  prepare: false,
+  connect_timeout: 3,
+  idle_timeout: 10,
+  max_lifetime: 300,
+  ...(dbSsl ? { ssl: dbSsl } : {}),
+});
+
+export async function closeHealthSql(): Promise<void> {
+  await healthSql.end({ timeout: 2 }).catch(() => {});
+}
 
 async function pingDatabase(): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
@@ -11,7 +25,7 @@ async function pingDatabase(): Promise<boolean> {
     timer = setTimeout(() => reject(new Error("DB health check timed out")), DB_CHECK_TIMEOUT_MS);
   });
   try {
-    await Promise.race([sql`select 1`, timeout]);
+    await Promise.race([healthSql`select 1`, timeout]);
     return true;
   } catch {
     return false;

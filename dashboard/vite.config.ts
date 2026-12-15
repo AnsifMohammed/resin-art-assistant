@@ -12,10 +12,10 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.ico", "favicon.svg", "apple-touch-icon.png", "push-sw.js"],
       manifest: {
-        name: "Resin Art Assistant",
-        short_name: "Resin Art",
-        description: "Customer messaging dashboard",
-        theme_color: "#10b981", // emerald-500, matches the UI
+        name: "Knowvya Recruitment CRM",
+        short_name: "Knowvya",
+        description: "AI recruitment screening & lead CRM dashboard",
+        theme_color: "#0EA5E9",
         background_color: "#ffffff",
         display: "standalone",
         orientation: "portrait",

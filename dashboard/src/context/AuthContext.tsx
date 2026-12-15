@@ -172,7 +172,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: status === "authenticated" && user !== null,
       user,
       role: user?.role ?? null,
-      isAdmin: user?.role === "admin",
+      isAdmin:
+        user?.role === "super_admin" ||
+        user?.role === "hr_manager" ||
+        user?.role === "team_lead",
       login,
       logout,
     }),

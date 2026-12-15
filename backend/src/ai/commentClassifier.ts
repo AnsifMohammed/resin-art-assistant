@@ -5,9 +5,10 @@ import { ai, useMockDecisions, thinkingConfigFor } from "./pipeline.ts";
 import { ALWAYS_ESCALATE_PHRASES } from "./rules.ts";
 
 export const commentCategories = [
-  "price",
-  "custom_order",
-  "availability",
+  "job_enquiry",
+  "how_to_apply",
+  "salary",
+  "eligibility",
   "compliment",
   "question",
   "complaint",
@@ -31,13 +32,14 @@ const LOWER_ESCALATE_PHRASES = ALWAYS_ESCALATE_PHRASES.map((p) => p.toLowerCase(
 
 type CategoryRule = [IgCommentCategory, string[], number];
 const CATEGORY_KEYWORDS: CategoryRule[] = [
-  ["complaint", ["waste", "bad quality", "cheat", "scam", "damaged", "broken", "worst", "fake", "terrible", "poor", "horrible", "fraud"], 0.95],
-  ["price", ["price", "cost", "how much", "rate", "evlo", "rate pls", "₹", "rs", "விலை", "ethra", "ethraya", "rate please", "how much is this"], 0.95],
-  ["custom_order", ["custom", "customize", "customise", "order", "want to buy", "name plaque", "personalize", "buy", "how to buy", "can you make", "wedding favor"], 0.9],
-  ["availability", ["available", "avail", "in stock", "is this available", "undoo", "irukka", "still available"], 0.9],
-  ["compliment", ["beautiful", "love", "wow", "😍", "❤️", "superb", "nice", "gorgeous", "awesome", "pretty", "lovely", "polichu", "super", "aesthetic", "🔥", "✨", "cuteness", "stunning"], 0.95],
-  ["spam", ["dm to promote", "promote it on", "follow for follow", "crypto", "forex", "collab on", "send pic on", "check bio"], 0.95],
-  ["question", ["where", "when", "ship to", "deliver to", "delivery time", "how long", "material", "size", "dimension", "?"], 0.85],
+  ["complaint", ["waste", "bad quality", "cheat", "scam", "fraud", "fake", "terrible", "poor", "horrible", "harassment", "complaint"], 0.95],
+  ["job_enquiry", ["vacancy", "opening", "hiring", "any jobs", "job available", "jobs", "vela", "joli", "வேலை", "ജോലി"], 0.95],
+  ["how_to_apply", ["apply", "send resume", "cv", "resume", "register", "how to apply", "application"], 0.95],
+  ["salary", ["salary", "package", "ctc", "stipend", "pay", "sambalam", "சம்பளம்", "ശമ്പളം"], 0.95],
+  ["eligibility", ["eligible", "eligibility", "qualification", "fresher", "experience", "degree", "graduate"], 0.9],
+  ["compliment", ["beautiful", "love", "wow", "😍", "❤️", "superb", "nice", "awesome", "polichu", "super", "🔥", "✨", "great", "helpful"], 0.95],
+  ["spam", ["dm to promote", "promote it on", "follow for follow", "crypto", "forex", "collab on", "check bio"], 0.95],
+  ["question", ["where", "when", "location", "shift", "timing", "work from home", "wfh", "remote", "?"], 0.85],
 ];
 
 export function mockClassifyComment(text: string): CommentClassification {
@@ -57,7 +59,7 @@ export function mockClassifyComment(text: string): CommentClassification {
 }
 
 /**
- * Classify an Instagram comment into one of the 8 categories.
+ * Classify an Instagram comment into one of the recruitment categories.
  * On any error or timeout, safely falls back to category "other".
  */
 export async function classifyComment(text: string): Promise<CommentClassification> {
@@ -66,13 +68,13 @@ export async function classifyComment(text: string): Promise<CommentClassificati
   }
 
   try {
-    const prompt = `Classify this Instagram comment on a handmade resin art shop post: "${text}"`;
+    const prompt = `Classify this Instagram comment on a recruitment agency's job-opening post: "${text}"`;
     const response = await ai.models.generateContent({
       model: config.GEMINI_MODEL,
       contents: prompt,
       config: {
         systemInstruction:
-          "Classify an Instagram comment on a handmade resin-art shop's post into one category: price, custom_order, availability, compliment, question, complaint, spam, other. Handle English, Tamil, Malayalam, Manglish, and emoji-only comments.",
+          "Classify an Instagram comment on a recruitment agency's job-opening post into one category: job_enquiry, how_to_apply, salary, eligibility, compliment, question, complaint, spam, other. Handle English, Tamil, Malayalam, Manglish, and emoji-only comments.",
         responseMimeType: "application/json",
         responseSchema: commentClassificationJsonSchema,
         maxOutputTokens: 200,

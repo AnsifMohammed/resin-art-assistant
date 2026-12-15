@@ -2,36 +2,37 @@ import type { AiDecision } from "./types.ts";
 
 export const ALWAYS_ESCALATE_INTENTS = [
   "complaint",
-  "refund",
+  "salary_query",
   "unknown",
   "off_topic",
-  "payment",
 ];
 
 export const ALWAYS_ESCALATE_PHRASES = [
-  "i paid",
-  "already paid",
-  "payment done",
-  "sent money",
-  "where is my order",
-  "not received",
-  "damaged",
-  "broken",
-  "want refund",
-  "cancel my order",
+  "salary negotiation",
+  "negotiate salary",
+  "hike",
+  "visa",
+  "work permit",
+  "sponsorship",
+  "legal",
+  "lawyer",
+  "court",
+  "harassment",
   "cheated",
   "fraud",
+  "scam",
   "police",
-  "consumer court",
+  "refund",
+  "complaint",
 ];
 
 export const AUTO_REPLY_ALLOWED_INTENTS = [
-  "price",
-  "delivery",
-  "care",
-  "custom_order",
+  "job_enquiry",
+  "experience_share",
+  "resume_submit",
+  "availability",
+  "location_query",
   "greeting",
-  "product_info",
   "business_info",
 ];
 
@@ -48,8 +49,8 @@ export function applyRules(decision: AiDecision, rawText: string): AiDecision {
 
   if (ALWAYS_ESCALATE_INTENTS.includes(decision.intent)) {
     let reason = `intent_${decision.intent}`;
-    if (decision.intent === "payment") {
-      reason = "payment_claim";
+    if (decision.intent === "salary_query") {
+      reason = "intent_salary_query";
     } else if (decision.intent === "off_topic") {
       reason = "unapproved_intent";
     }

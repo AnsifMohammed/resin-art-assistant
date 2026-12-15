@@ -11,13 +11,13 @@ import {
 } from "../db/schema.ts";
 
 const DEFAULT_CATEGORIES = [
-  "delivery", "festive", "custom_order", "payment", "general", "production_progress", "order", "enquiry",
+  "screening", "interview", "offer", "rejection", "follow_up", "general", "attendance", "task",
 ] as const;
 import { AppError } from "../lib/errors.ts";
 import { fetchMetaTemplates, submitTemplateToMeta } from "../services/meta/whatsapp.ts";
 import { extractVariables, templateMaxLength } from "../lib/templates.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireHROrAbove as requireAdmin } from "../middleware/requireHROrAbove.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
 
 type TemplateRow = typeof messageTemplates.$inferSelect;
@@ -147,40 +147,40 @@ export function copyName(name: string, taken: Set<string>): string {
 
 export const DEFAULT_PRODUCTION_TEMPLATES = [
   {
-    name: "Production Progress Update",
-    category: "production_progress",
+    name: "Interview Invitation",
+    category: "interview",
     channel: "both" as const,
-    body: "Hi {CustomerName}! Your order #{OrderNumber} is currently in production. Our team is carefully working on your {ProductName}. It has been {ProductionDays} days since production started. We appreciate your patience and will keep you updated!",
+    body: "Hi {CandidateName}! We'd like to invite you for an interview for the {JobTitle} position at {CompanyName}. Date: {InterviewDate}, Time: {InterviewTime}. Please confirm your availability. Looking forward to meeting you!",
   },
   {
-    name: "Production Delay Notification",
-    category: "production_progress",
+    name: "Screening Confirmation",
+    category: "screening",
     channel: "both" as const,
-    body: "Hi {CustomerName}! We wanted to update you regarding your order #{OrderNumber}. Your handmade {ProductName} is taking a little longer than expected due to the production process. We sincerely appreciate your patience. We'll keep you informed about the progress.",
+    body: "Hi {CandidateName}! Thank you for your interest in the {JobTitle} role. We've received your application and our team is reviewing your profile. We'll get back to you within 3-5 business days.",
   },
   {
-    name: "Production Completion Update",
-    category: "production_progress",
+    name: "Interview Reminder",
+    category: "interview",
     channel: "both" as const,
-    body: "Hi {CustomerName}! Great news! Your order #{OrderNumber} has completed production and is now ready. Thank you for patiently waiting for your handmade creation!",
+    body: "Hi {CandidateName}! Just a reminder that your interview for {JobTitle} is scheduled for {InterviewDate} at {InterviewTime}. Location: {InterviewLocation}. Please carry a copy of your resume. Best of luck!",
   },
   {
-    name: "Order Template",
-    category: "order",
+    name: "Offer Letter Notification",
+    category: "offer",
     channel: "both" as const,
-    body: "Hi {CustomerName}! Thank you for your order #{OrderNumber} ({ProductName}). Fulfillment: {FulfillmentType}. Total: ₹{TotalAmount}. We will keep you updated as we handcraft your piece!",
+    body: "Hi {CandidateName}! Congratulations! We're pleased to offer you the {JobTitle} position at {CompanyName}. Your joining date is {JoiningDate}. Please check your email for the detailed offer letter. Welcome aboard!",
   },
   {
-    name: "Address Enquiry Template",
-    category: "enquiry",
+    name: "Application Status Update",
+    category: "follow_up",
     channel: "both" as const,
-    body: "Hi {CustomerName}! To dispatch your order, please share your complete delivery address along with landmark and 6-digit pincode (or let us know if you prefer studio pickup).",
+    body: "Hi {CandidateName}! We wanted to update you on your application for {JobTitle}. Your profile is currently under review by the {Department} team. We appreciate your patience and will keep you posted.",
   },
   {
-    name: "Details Enquiry Template",
-    category: "enquiry",
+    name: "Rejection Notification",
+    category: "rejection",
     channel: "both" as const,
-    body: "Hi {CustomerName}! Could you please share your custom order details — preferred size, colour theme, any name/text engraving, and items (like flowers/photos) to be placed inside?",
+    body: "Hi {CandidateName}, thank you for your interest in the {JobTitle} position at {CompanyName}. After careful consideration, we've decided to move forward with other candidates. We encourage you to apply for future openings. Wishing you all the best!",
   },
 ];
 
@@ -223,7 +223,7 @@ export const templateRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const conditions: SQL[] = [eq(messageTemplates.businessId, request.user.businessId)];
       if (category) conditions.push(eq(messageTemplates.category, category));
       if (channel) conditions.push(inArray(messageTemplates.channel, [channel, "both"]));
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         conditions.push(eq(messageTemplates.isActive, true));
       } else if (active !== "all") {
         conditions.push(eq(messageTemplates.isActive, active === "true"));
@@ -247,7 +247,7 @@ export const templateRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const template = await findTemplate(
         request.params.id,
         request.user.businessId,
-        request.user.role === "staff" ? eq(messageTemplates.isActive, true) : undefined,
+        request.user.role === "employee" ? eq(messageTemplates.isActive, true) : undefined,
       );
       return { template: toTemplate(template) };
     },

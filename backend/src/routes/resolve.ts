@@ -31,7 +31,7 @@ export const resolveRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
       }
 
       // 2. Staff authorization check
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         const [openEscalation] = await db
           .select()
           .from(escalations)

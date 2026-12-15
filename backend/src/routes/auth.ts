@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply } from "fastify";
 import argon2 from "argon2";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
-import { users } from "../db/schema.ts";
+import { employeeLoginHistory, users } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { loginEmailRatelimit, loginRatelimit } from "../lib/redis.ts";
 import { authenticate } from "../middleware/authenticate.ts";
@@ -87,6 +87,17 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       .set({ lastLoginAt: new Date() })
       .where(eq(users.id, user.id));
 
+    await db
+      .insert(employeeLoginHistory)
+      .values({
+        userId: user.id,
+        businessId: user.businessId,
+        loginAt: new Date(),
+        ipAddress: request.ip,
+        userAgent: request.headers["user-agent"] ?? null,
+      })
+      .catch(() => undefined);
+
     return {
       token,
       user: {
@@ -120,7 +131,29 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     };
   });
 
-  app.post("/auth/logout", async () => {
+  app.post("/auth/logout", async (request) => {
+    try {
+      const payload = await request.jwtVerify<{ sub: string; businessId: string }>();
+      const [latest] = await db
+        .select({ id: employeeLoginHistory.id })
+        .from(employeeLoginHistory)
+        .where(
+          and(
+            eq(employeeLoginHistory.userId, payload.sub),
+            eq(employeeLoginHistory.businessId, payload.businessId),
+          ),
+        )
+        .orderBy(desc(employeeLoginHistory.loginAt))
+        .limit(1);
+      if (latest) {
+        await db
+          .update(employeeLoginHistory)
+          .set({ logoutAt: new Date() })
+          .where(eq(employeeLoginHistory.id, latest.id));
+      }
+    } catch {
+      // ignore if token missing/expired on logout
+    }
     return { ok: true };
   });
 };

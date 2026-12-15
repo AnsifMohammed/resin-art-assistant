@@ -4,8 +4,8 @@ import { logger } from "../lib/logger.ts";
 
 const resend = config.RESEND_API_KEY ? new Resend(config.RESEND_API_KEY) : null;
 const fromDomain = config.RESEND_FROM_DOMAIN || "resend.dev";
-const alertsFrom = `Resin Art Assistant <alerts@${fromDomain}>`;
-const welcomeFrom = `Resin Art Assistant <noreply@${fromDomain}>`;
+const alertsFrom = `Knowvya <alerts@${fromDomain}>`;
+const welcomeFrom = `Knowvya <noreply@${fromDomain}>`;
 
 /** HTML-escape a value for safe interpolation into element content or attribute values. */
 export function escapeHtml(value: unknown): string {
@@ -78,7 +78,7 @@ export async function sendStaffWelcome(opts: StaffWelcomeOptions): Promise<void>
   const subject = "Your dashboard access";
   const html = `
     <h2>Welcome, ${escapeHtml(opts.name)}!</h2>
-    <p>You have been added to the Resin Art dashboard.</p>
+    <p>You have been added to the Knowvya Recruitment CRM dashboard.</p>
     <p><b>Login URL:</b> ${escapeHtml(`${opts.dashboardUrl}/login`)}</p>
     <p><b>Email:</b> ${escapeHtml(opts.email)}</p>
     <p><b>Password:</b> ${escapeHtml(opts.temporaryPassword)}</p>

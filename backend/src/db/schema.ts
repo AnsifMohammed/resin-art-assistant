@@ -15,7 +15,11 @@ const updatedAt = () => timestamp("updated_at").notNull().defaultNow().$onUpdate
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
-export const roleEnum = pgEnum("role", ["admin", "staff"]);
+export const roleEnum = pgEnum("role", ["super_admin", "hr_manager", "team_lead", "employee"]);
+
+export const leadStageEnum = pgEnum("lead_stage", [
+  "new", "screened", "shortlisted", "interview", "placed", "rejected"
+]);
 
 export const channelTypeEnum = pgEnum("channel_type", ["instagram", "whatsapp"]);
 
@@ -24,8 +28,8 @@ export const convStateEnum = pgEnum("conv_state", [
 ]);
 
 export const convTagEnum = pgEnum("conv_tag", [
-  "new_lead", "custom_order", "payment_pending",
-  "order_confirmed", "follow_up"
+  "new_enquiry", "screening", "interview_scheduled",
+  "offer_sent", "follow_up"
 ]);
 
 export const directionEnum = pgEnum("direction", ["inbound", "outbound"]);
@@ -42,7 +46,7 @@ export const escalationReasonEnum = pgEnum("escalation_reason", [
   "intent_complaint", "intent_refund", "intent_unknown",
   "missing_facts", "always_escalate_phrase",
   "payment_claim", "unapproved_intent", "parse_error", "manual",
-  "intent_off_topic", "intent_payment", "window_closed"
+  "intent_off_topic", "intent_payment", "intent_salary_query", "window_closed"
 ]);
 
 export const paymentKindEnum = pgEnum("payment_kind", ["advance", "balance", "other"]);
@@ -67,7 +71,8 @@ export const broadcastStatusEnum = pgEnum("broadcast_status", [
 
 export const broadcastSegmentEnum = pgEnum("broadcast_segment", [
   "all", "favourites", "priority", "previous_buyers",
-  "repeat_buyers", "new", "never_ordered", "inactive"
+  "repeat_buyers", "new", "never_ordered", "inactive",
+  "screened", "shortlisted", "interview", "placed", "rejected"
 ]);
 
 export const recipientStatusEnum = pgEnum("recipient_status", [
@@ -79,7 +84,9 @@ export const igReplyModeEnum = pgEnum("ig_reply_mode", [
 ]);
 
 export const igCommentCategoryEnum = pgEnum("ig_comment_category", [
-  "price", "custom_order", "availability", "compliment", "question", "complaint", "spam", "other"
+  "price", "custom_order", "availability",
+  "job_enquiry", "how_to_apply", "salary", "eligibility",
+  "compliment", "question", "complaint", "spam", "other"
 ]);
 
 export const igCommentActionEnum = pgEnum("ig_comment_action", [
@@ -147,6 +154,20 @@ export const customers = pgTable("customers", {
   optedOutAt: timestamp("opted_out_at"),
   optOutSource: text("opt_out_source"),                // "keyword" | "admin"
   contactTypeOverride: text("contact_type_override"),  // "customer" when manually promoted from lead
+  leadStage: leadStageEnum("lead_stage").notNull().default("new"),
+  experienceYears: integer("experience_years"),
+  experienceLevel: text("experience_level"),           // "Fresher" | "Junior" | "Mid" | "Senior"
+  jobPreferences: jsonb("job_preferences").$type<{
+    roles?: string[];
+    shift?: string;
+    locations?: string[];
+    expectedCtc?: string;
+  }>().default({}),
+  skills: jsonb("skills").$type<string[]>().default([]),
+  leadCategory: text("lead_category"),
+  fitScore: integer("fit_score"),
+  resumeUrl: text("resume_url"),
+  assignedToUserId: text("assigned_to_user_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -154,6 +175,8 @@ export const customers = pgTable("customers", {
   index("customers_business_idx").on(t.businessId),
   index("customers_channel_idx").on(t.channelId),
   index("customers_business_segment_idx").on(t.businessId, t.isFavourite, t.isPriority),
+  index("customers_lead_stage_idx").on(t.businessId, t.leadStage),
+  index("customers_assigned_user_idx").on(t.assignedToUserId),
 ]);
 
 // One conversation per customer (ongoing thread)
@@ -539,5 +562,72 @@ export const igComments = pgTable("ig_comments", {
   index("ig_comments_business_action_created_idx").on(t.businessId, t.action, t.createdAt),
   index("ig_comments_business_media_idx").on(t.businessId, t.mediaId),
   index("ig_comments_business_commenter_media_idx").on(t.businessId, t.commenterIgId, t.mediaId),
+]);
+
+// ─── Phase 2 & 3: HR Portal, Attendance & Daily Tasks ─────────────────────────
+
+export const attendanceStatusEnum = pgEnum("attendance_status", [
+  "present", "late", "half_day", "absent",
+]);
+
+export const taskPriorityEnum = pgEnum("task_priority", [
+  "low", "medium", "high", "urgent",
+]);
+
+export const taskStatusEnum = pgEnum("task_status", [
+  "pending", "in_progress", "completed", "overdue",
+]);
+
+export const employeeLoginHistory = pgTable("employee_login_history", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  businessId: businessId(),
+  loginAt: timestamp("login_at").notNull().defaultNow(),
+  logoutAt: timestamp("logout_at"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("login_history_business_login_idx").on(t.businessId, t.loginAt),
+  index("login_history_user_idx").on(t.userId),
+]);
+
+export const attendanceRecords = pgTable("attendance_records", {
+  id: id(),
+  userId: text("user_id").notNull(),
+  businessId: businessId(),
+  workDate: date("work_date").notNull(),
+  checkInAt: timestamp("check_in_at"),
+  checkOutAt: timestamp("check_out_at"),
+  totalHours: numeric("total_hours", { precision: 5, scale: 2 }),
+  status: attendanceStatusEnum("status").notNull().default("present"),
+  breakMinutes: integer("break_minutes").notNull().default(0),
+  notes: text("notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("attendance_user_date_idx").on(t.userId, t.workDate),
+  index("attendance_business_date_idx").on(t.businessId, t.workDate),
+]);
+
+export const dailyTasks = pgTable("daily_tasks", {
+  id: id(),
+  businessId: businessId(),
+  title: text("title").notNull(),
+  description: text("description"),
+  assignedToUserId: text("assigned_to_user_id").notNull(),
+  assignedByUserId: text("assigned_by_user_id").notNull(),
+  leadId: text("lead_id"),
+  priority: taskPriorityEnum("priority").notNull().default("medium"),
+  taskDate: date("task_date").notNull(),
+  dueAt: timestamp("due_at"),
+  status: taskStatusEnum("status").notNull().default("pending"),
+  completedAt: timestamp("completed_at"),
+  remarks: text("remarks"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("daily_tasks_business_date_idx").on(t.businessId, t.taskDate),
+  index("daily_tasks_assignee_status_idx").on(t.assignedToUserId, t.status),
 ]);
 

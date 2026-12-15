@@ -16,106 +16,43 @@ const hash = (password: string) => argon2.hash(password, { type: argon2.argon2id
 
 type TemplateSeed = Pick<typeof messageTemplates.$inferInsert, "name" | "category" | "body" | "channel">;
 
-// Starter templates: 3 per category. {variables} are filled in when replying.
+// Starter templates (recruitment). Keep in sync with DEFAULT_PRODUCTION_TEMPLATES in routes/templates.ts.
 const TEMPLATES: TemplateSeed[] = [
-  // delivery
   {
-    name: "Order confirmed",
-    category: "delivery",
-    body: "Hi {customerName}, your order for {product} is confirmed! We'll start making it now and it should be ready in {leadTime}. Thank you for choosing Saba Art 💛",
-  },
-  {
-    name: "Order dispatched",
-    category: "delivery",
-    body: "Hi {customerName}, your {product} has been dispatched! Tracking ID: {trackingId}. Expected delivery by {deliveryDate}.",
-  },
-  {
-    name: "Order delivered",
-    category: "delivery",
-    body: "Hi {customerName}, your {product} should have reached you today. We hope you love it! Please share a photo if you can 😊",
-  },
-  // production_progress
-  {
-    name: "Production Progress Update",
-    category: "production_progress",
+    name: "Interview Invitation",
+    category: "interview",
     channel: "both",
-    body: "Hi {CustomerName}! Your order #{OrderNumber} is currently in production. Our team is carefully working on your {ProductName}. It has been {ProductionDays} days since production started. We appreciate your patience and will keep you updated!",
+    body: "Hi {CandidateName}! We'd like to invite you for an interview for the {JobTitle} position at {CompanyName}. Date: {InterviewDate}, Time: {InterviewTime}. Please confirm your availability. Looking forward to meeting you!",
   },
   {
-    name: "Production Delay Notification",
-    category: "production_progress",
+    name: "Screening Confirmation",
+    category: "screening",
     channel: "both",
-    body: "Hi {CustomerName}! We wanted to update you regarding your order #{OrderNumber}. Your handmade {ProductName} is taking a little longer than expected due to the production process. We sincerely appreciate your patience. We'll keep you informed about the progress.",
+    body: "Hi {CandidateName}! Thank you for your interest in the {JobTitle} role. We've received your application and our team is reviewing your profile. We'll get back to you within 3-5 business days.",
   },
   {
-    name: "Production Completion Update",
-    category: "production_progress",
+    name: "Interview Reminder",
+    category: "interview",
     channel: "both",
-    body: "Hi {CustomerName}! Great news! Your order #{OrderNumber} has completed production and is now ready. Thank you for patiently waiting for your handmade creation!",
-  },
-  // payment
-  {
-    name: "Advance payment request",
-    category: "payment",
-    body: "Hi {customerName}, to confirm your {product}, please pay an advance of ₹{advanceAmount} via GPay/UPI. We'll begin work as soon as it's received.",
+    body: "Hi {CandidateName}! Just a reminder that your interview for {JobTitle} is scheduled for {InterviewDate} at {InterviewTime}. Location: {InterviewLocation}. Please carry a copy of your resume. Best of luck!",
   },
   {
-    name: "Payment received",
-    category: "payment",
-    body: "Hi {customerName}, we've received your payment of ₹{amount}. Thank you! 🙏 We'll keep you posted on your {product}.",
+    name: "Offer Letter Notification",
+    category: "offer",
+    channel: "both",
+    body: "Hi {CandidateName}! Congratulations! We're pleased to offer you the {JobTitle} position at {CompanyName}. Your joining date is {JoiningDate}. Please check your email for the detailed offer letter. Welcome aboard!",
   },
   {
-    name: "Balance payment reminder",
-    category: "payment",
-    body: "Hi {customerName}, your {product} is ready! Please pay the balance of ₹{balanceAmount} so we can dispatch it.",
-  },
-  // festive
-  {
-    name: "Pongal wishes",
-    category: "festive",
-    body: "Happy Pongal, {customerName}! 🌾 Wishing you and your family a sweet and joyful harvest season from all of us at Saba Art.",
+    name: "Application Status Update",
+    category: "follow_up",
+    channel: "both",
+    body: "Hi {CandidateName}! We wanted to update you on your application for {JobTitle}. Your profile is currently under review by the {Department} team. We appreciate your patience and will keep you posted.",
   },
   {
-    name: "Diwali offer",
-    category: "festive",
-    body: "Hi {customerName}, Diwali is almost here! ✨ Our resin gift sets are on special offer until {offerEndDate}. Order early to get it in time.",
-  },
-  {
-    name: "Christmas collection",
-    category: "festive",
-    body: "Hi {customerName}, our handmade Christmas collection is here 🎄 Ornaments, coasters and gift boxes, all made in Coimbatore. Want to see the catalogue?",
-  },
-  // custom_order
-  {
-    name: "Custom order enquiry",
-    category: "custom_order",
-    body: "Hi {customerName}, thanks for your interest in a custom {product}! Could you share your preferred colours, size and any name or date to include?",
-  },
-  {
-    name: "Custom order summary",
-    category: "custom_order",
-    body: "Hi {customerName}, here's your order: {product} for ₹{amount}. It will be ready in {leadTime}. Reply YES to confirm 😊",
-  },
-  {
-    name: "Bulk order quote",
-    category: "custom_order",
-    body: "Hi {customerName}, for your {eventName} order of {product}, the total comes to ₹{amount}, with {leadTime} to make. Shall we go ahead?",
-  },
-  // general
-  {
-    name: "Thank you",
-    category: "general",
-    body: "Thank you so much for your order, {customerName}! It means a lot to our small studio 💛",
-  },
-  {
-    name: "Review request",
-    category: "general",
-    body: "Hi {customerName}, we hope you're enjoying your {product}! Would you mind leaving us a quick review? It really helps a small business like ours 🙏",
-  },
-  {
-    name: "Business hours",
-    category: "general",
-    body: "Hi {customerName}, thanks for messaging Saba Art! We reply between 10 AM and 7 PM, Monday to Saturday. We'll get back to you soon 😊",
+    name: "Rejection Notification",
+    category: "rejection",
+    channel: "both",
+    body: "Hi {CandidateName}, thank you for your interest in the {JobTitle} position at {CompanyName}. After careful consideration, we've decided to move forward with other candidates. We encourage you to apply for future openings. Wishing you all the best!",
   },
 ];
 
@@ -135,14 +72,14 @@ async function seed() {
         name: "Asha",
         email: "asha@asharesins.com",
         passwordHash: await hash("changeme123"),
-        role: "admin",
+        role: "super_admin",
       },
       {
         businessId,
         name: "Priya",
         email: "priya@asharesins.com",
         passwordHash: await hash("staffpass123"),
-        role: "staff",
+        role: "employee",
       },
     ])
     .onConflictDoNothing();
@@ -208,40 +145,40 @@ async function seed() {
   // Rule 4 (Complaint) is handled automatically by the system escalation check (no rule needed).
   const STARTER_IG_RULES = [
     {
-      id: "rule_saba_price",
+      id: "rule_knowvya_job_enquiry",
       businessId,
-      name: "Price question",
-      keywords: ["price", "rate", "how much", "cost", "evlo", "எவ்வளவு", "rate pls"],
-      categories: ["price"],
+      name: "Job enquiry & openings",
+      keywords: ["vacancy", "opening", "hiring", "any jobs", "jobs", "fresher"],
+      categories: ["job_enquiry", "eligibility"],
       mediaIds: [],
       replyMode: "both" as const,
-      publicReplyText: "Hi {customerHandle}! Sent you the details in DM 💌",
-      dmText: "Hi! Thanks for asking about this piece 😊 Prices start from ₹… — tell me the size you like and I'll share the exact price.",
+      publicReplyText: "Hi {customerHandle}! We've sent you a DM with the job details 💼",
+      dmText: "Hi {customerHandle}! Thanks for your interest in {postTitle}. Please share your name, experience and preferred role and our team will get back to you.",
       isActive: true,
       priority: 10,
     },
     {
-      id: "rule_saba_custom_order",
+      id: "rule_knowvya_how_to_apply",
       businessId,
-      name: "Custom / order",
-      keywords: ["custom", "order", "available", "buy", "name"],
-      categories: ["custom_order", "availability"],
+      name: "How to apply & salary",
+      keywords: ["apply", "resume", "cv", "salary", "ctc", "package"],
+      categories: ["how_to_apply", "salary"],
       mediaIds: [],
       replyMode: "dm" as const,
       publicReplyText: null,
-      dmText: "Hi {customerHandle}! Thanks for your interest 😊 What colours, size, or custom name/details did you have in mind for this piece?",
+      dmText: "Hi {customerHandle}! You can apply by sending your updated CV (PDF) along with your expected CTC and preferred location right here.",
       isActive: true,
       priority: 20,
     },
     {
-      id: "rule_saba_compliment",
+      id: "rule_knowvya_compliment",
       businessId,
       name: "Compliment",
-      keywords: ["beautiful", "love", "wow", "😍", "❤️", "superb"],
+      keywords: ["great", "helpful", "wow", "😍", "❤️", "superb"],
       categories: ["compliment"],
       mediaIds: [],
       replyMode: "public" as const,
-      publicReplyText: "Thank you so much, {customerHandle}! 💕",
+      publicReplyText: "Thank you, {customerHandle}! Reach out anytime for career opportunities 🙌",
       dmText: null,
       isActive: true,
       priority: 30,

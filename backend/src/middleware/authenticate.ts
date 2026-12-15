@@ -2,10 +2,12 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { AppError } from "../lib/errors.ts";
 import { assertUserActive } from "../lib/userStatus.ts";
 
+export type UserRole = "super_admin" | "hr_manager" | "team_lead" | "employee";
+
 export interface JwtPayload {
   sub: string;
   businessId: string;
-  role: "admin" | "staff";
+  role: UserRole;
   name: string;
 }
 

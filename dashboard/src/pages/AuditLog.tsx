@@ -220,7 +220,7 @@ export default function AuditLog() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `saba-art-audit-log-page-${page}.csv`);
+    link.setAttribute("download", `knowvya-audit-log-page-${page}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -235,7 +235,7 @@ export default function AuditLog() {
     }
     for (const s of staffQuery.data ?? []) {
       if (s.id !== currentUser?.id) {
-        opts.push({ id: s.id, label: `${s.name} (Staff)` });
+        opts.push({ id: s.id, label: s.name });
       }
     }
     return opts;
@@ -314,10 +314,7 @@ export default function AuditLog() {
             <option value="knowledge_base_updated">Knowledge base updated</option>
             <option value="automation_paused">Automation paused</option>
             <option value="automation_resumed">Automation resumed</option>
-            <option value="payment_marked_paid">Marked payment as paid</option>
-            <option value="payment_recorded">Recorded payment</option>
-            <option value="payment_voided">Voided payment</option>
-            <option value="payment_updated">Updated payment</option>
+            <option value="customer_updated">Candidate updated</option>
           </select>
           <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-muted" aria-hidden />
         </div>

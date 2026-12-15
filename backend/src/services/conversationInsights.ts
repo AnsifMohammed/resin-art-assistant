@@ -66,14 +66,14 @@ export async function summarizeConversationMessages(
     const res = await ai.models.generateContent({
       model: config.GEMINI_MODEL,
       contents: [
-        `You are summarizing a resin art studio customer conversation for the business owner's dashboard.`,
+        `You are summarizing a recruitment agency candidate conversation for the recruiter's dashboard.`,
         `Write a detailed summary in 3-5 sentences covering:`,
-        `1. What the customer is looking for (product, customizations like colour/size/engraving/theme)`,
-        `2. Key details discussed (pricing quoted, delivery location, payment status)`,
-        `3. Current status (new enquiry, custom details being finalized, waiting for payment, order confirmed, complaint, etc.)`,
-        `4. Any pending action items (studio needs to send photos, customer needs to share address, etc.)`,
+        `1. What role or opportunity the candidate is looking for (job title, location, shift, experience level)`,
+        `2. Key details discussed (expected salary/CTC, notice period, resume/CV status, interview availability)`,
+        `3. Current status (new enquiry, screening in progress, shortlisted, interview scheduled, offer/follow-up, complaint, etc.)`,
+        `4. Any pending action items (recruiter needs to schedule interview, candidate needs to share resume, etc.)`,
         ``,
-        `Use the customer's name. Be specific — include product names, prices, colours, and dates mentioned. Do not use generic filler.`,
+        `Use the candidate's name. Be specific — include role names, experience, salary expectations, and dates mentioned. Do not use generic filler.`,
         ``,
         transcript,
       ].join("\n"),
@@ -137,7 +137,7 @@ export async function extractOrderDraftFromMessages(params: {
       .map((m) => `${m.direction === "inbound" ? "Customer" : "Studio"}: ${m.content!.trim()}`)
       .join("\n");
 
-    const prompt = `Extract order details from this resin art studio chat as strict JSON only (no markdown):
+    const prompt = `Extract candidate/lead details from this recruitment agency chat as strict JSON only (no markdown):
 {
   "customerName": "string or null",
   "customerPhone": "string or null",

@@ -12,10 +12,6 @@ import { fittingReasonRows } from "./AiHealthCard.tsx";
 
 const COCKPIT = "[@media(min-width:1024px)_and_(min-height:760px)]";
 
-/** TopProductsCard row fitting: gap between shells and minimum shell height. */
-const PRODUCT_ROW_GAP = 8;
-const PRODUCT_MIN_SHELL = 48;
-
 /** Placeholder colour: a faint tint of the text colour, visible on surface and muted shells in both themes. */
 const BONE = "bg-text/10 animate-pulse";
 
@@ -137,7 +133,10 @@ function ChartSkeleton() {
   return (
     <div className="@container p-4 rounded-xl border border-border bg-surface flex flex-col gap-3 flex-1 min-h-0 overflow-hidden">
       <div className="h-9 flex items-center justify-between gap-3 shrink-0 min-w-0">
-        <SegmentShell items={["w-12", "w-[54px]"]} shell="p-0.5 h-8" item="px-2 sm:px-2.5 h-[26px]" />
+        <div className="flex items-center gap-2">
+          <CardTitle w="w-16" />
+          <SegmentShell items={["w-12", "w-12", "w-14"]} shell="p-0.5 h-6" item="px-2 h-[18px]" />
+        </div>
         <TextLine h="h-4" bar="h-2.5 w-20" />
       </div>
 
@@ -345,50 +344,45 @@ function AiHealthSkeleton() {
   );
 }
 
-// ─── Top products ────────────────────────────────────────────────────────────
+// ─── Pipeline & Workforce ────────────────────────────────────────────────────
 
-function TopProductsSkeleton() {
-  const listRef = useRef<HTMLDivElement>(null);
-  const areaH = useElementHeight(listRef);
-
-  // Same fitting as TopProductsCard: whole rows only (max 6), shells stretched to fill the area.
-  const avail = areaH + PRODUCT_ROW_GAP;
-  const count = areaH > 0 ? Math.max(1, Math.min(6, Math.floor(avail / (PRODUCT_MIN_SHELL + PRODUCT_ROW_GAP)))) : 4;
-  const shellH = areaH > 0 ? Math.floor(avail / count) - PRODUCT_ROW_GAP : PRODUCT_MIN_SHELL;
-
+function PipelineWorkforceSkeleton() {
   return (
-    <div className="@container p-4 rounded-xl border border-border bg-surface flex flex-col min-h-0 gap-3 flex-1 overflow-hidden h-[400px] lg:h-full">
-      <div className="h-9 flex items-center justify-between gap-2 shrink-0 min-w-0">
-        <CardTitle w="w-[97px]" />
-        <div className="flex items-center gap-2 shrink-0">
-          <SegmentShell items={["w-[56px]", "w-[44px]"]} shell="p-0.5" item="px-2 h-[21px]" />
-          <div className="flex items-center gap-1 ml-1">
-            <Bone className="hidden @min-[26rem]:block h-2.5 w-[50px] rounded-sm" />
-            <Bone className="h-3 w-3 rounded-sm" />
-          </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-full">
+      <div className="p-4 rounded-xl border border-border bg-surface flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <CardTitle w="w-32" />
+          <Bone className="h-4 w-16 rounded-full" />
+        </div>
+        <div className="space-y-3 flex-1">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Bone className="h-3 w-20 rounded-sm" />
+                <Bone className="h-3 w-8 rounded-sm" />
+              </div>
+              <Bone className="h-2 w-full rounded-full" />
+            </div>
+          ))}
         </div>
       </div>
-
-      <div ref={listRef} className="flex-1 min-h-0 overflow-hidden pr-1">
-        {Array.from({ length: count }, (_, i) => (
-          <div
-            key={i}
-            style={{ height: `${shellH}px`, marginBottom: `${PRODUCT_ROW_GAP}px` }}
-            className="flex items-center gap-3 px-3 rounded-xl border border-border bg-surface-muted/40"
-          >
-            <Bone className="w-5 h-5 rounded-full shrink-0" />
-            <Bone className="w-9 h-9 rounded-lg shrink-0" />
-            <div className="flex-1 min-w-0">
-              <TextLine h="h-4" bar={`h-3 ${["w-24", "w-28", "w-32", "w-24", "w-28", "w-20"][i] ?? "w-24"}`} />
-              <TextLine h="h-[14px]" bar="h-2 w-28" className="mt-0.5" />
+      <div className="p-4 rounded-xl border border-border bg-surface flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <CardTitle w="w-36" />
+          <Bone className="h-4 w-14 rounded-full" />
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="p-2.5 rounded-lg border border-border bg-surface-muted/40 space-y-1.5">
+              <Bone className="h-2.5 w-12 rounded-sm" />
+              <Bone className="h-5 w-8 rounded-sm" />
             </div>
-            <div className="flex flex-col items-end shrink-0 gap-1">
-              <Bone className="h-3.5 w-16 rounded-sm" />
-              <Bone className="h-1 w-16 rounded-full" />
-            </div>
-            <div className="w-3 shrink-0" />
-          </div>
-        ))}
+          ))}
+        </div>
+        <div className="space-y-2 mt-1">
+          <Bone className="h-2 w-full rounded-full" />
+          <Bone className="h-3 w-28 mx-auto rounded-sm" />
+        </div>
       </div>
     </div>
   );
@@ -414,7 +408,7 @@ function RecentActivitySkeleton() {
           <CardTitle w="w-[111px]" />
           <Bone className="w-2 h-2 rounded-full" />
         </div>
-        <SegmentShell items={["w-[14px]", "w-[11px]", "w-[25px]", "w-[36px]"]} shell="p-0.5" item="px-2 h-[21px]" />
+        <SegmentShell items={["w-[14px]", "w-[11px]", "w-[36px]"]} shell="p-0.5" item="px-2 h-[21px]" />
       </div>
 
       <div
@@ -484,10 +478,10 @@ export function AnalyticsSkeleton() {
         </div>
       </div>
 
-      {/* Row 3: top products · recent activity (same wrappers as the real page) */}
+      {/* Row 3: pipeline & workforce · recent activity (same wrappers as the real page) */}
       <div className={`grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 ${COCKPIT}:flex-[50] ${COCKPIT}:min-h-0`}>
         <div className={`min-w-0 flex flex-col h-[400px] ${COCKPIT}:h-auto ${COCKPIT}:min-h-0`}>
-          <TopProductsSkeleton />
+          <PipelineWorkforceSkeleton />
         </div>
         <div className={`min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] ${COCKPIT}:min-h-0`}>
           <RecentActivitySkeleton />

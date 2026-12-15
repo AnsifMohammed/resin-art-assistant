@@ -5,7 +5,7 @@ import { db } from "../db/index.ts";
 import { auditLog, businesses, channels } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireSuperAdmin as requireAdmin } from "../middleware/requireSuperAdmin.ts";
 import { emitSettingsUpdated } from "../realtime/events.ts";
 
 const pauseSchema = z.object({

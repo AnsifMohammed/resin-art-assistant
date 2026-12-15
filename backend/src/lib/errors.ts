@@ -28,11 +28,24 @@ function withStack(body: ErrorBody, err: Error): ErrorBody {
   return isProduction() || !err.stack ? body : { ...body, stack: err.stack };
 }
 
+function ensureCorsHeaders(request: FastifyRequest, reply: FastifyReply): void {
+  const origin = request.headers.origin;
+  if (!origin) return;
+  const allowed =
+    config.NODE_ENV === "production" ? origin === config.DASHBOARD_URL : true;
+  if (allowed) {
+    reply.header("Access-Control-Allow-Origin", origin);
+    reply.header("Access-Control-Allow-Credentials", "true");
+    reply.header("Vary", "Origin");
+  }
+}
+
 export function errorHandler(
   err: FastifyError | Error,
   request: FastifyRequest,
   reply: FastifyReply,
 ): FastifyReply {
+  ensureCorsHeaders(request, reply);
   if (err instanceof AppError) {
     if (err.statusCode >= 500) request.log.error({ err }, err.message);
     const body: ErrorBody = { error: err.message, code: err.code };
@@ -74,6 +87,7 @@ export function errorHandler(
 }
 
 export function notFoundHandler(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  ensureCorsHeaders(request, reply);
   return reply.status(404).send({
     error: `Route ${request.method} ${request.url} not found`,
     code: "NOT_FOUND",

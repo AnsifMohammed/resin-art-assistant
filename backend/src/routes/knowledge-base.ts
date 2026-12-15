@@ -6,7 +6,7 @@ import { db } from "../db/index.ts";
 import { auditLog, knowledgeBase } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireHROrAbove as requireAdmin } from "../middleware/requireHROrAbove.ts";
 
 /**
  * Minimal structural validation for the KB. Permissive: unknown keys are kept
@@ -14,16 +14,44 @@ import { requireAdmin } from "../middleware/requireAdmin.ts";
  */
 export const knowledgeBaseSchema = z.looseObject({
   business_name: z.string().trim().min(1),
-  products: z
+  tagline: z.string().optional(),
+  location: z.string().optional(),
+  working_hours: z.string().optional(),
+  job_openings: z
     .array(
       z.looseObject({
         id: z.string().min(1),
-        name: z.string().min(1),
-        price: z.number().positive(),
+        title: z.string().min(1),
+        category: z.string().optional(),
+        experience_required: z.string().optional(),
+        skills: z.array(z.string()).optional(),
+        locations: z.array(z.string()).optional(),
+        shift: z.string().optional(),
+        ctc_range: z.string().optional(),
+        openings: z.number().int().nonnegative().optional(),
+        status: z.enum(["open", "paused", "closed"]).optional(),
       }),
     )
     .optional(),
-  policies: z.looseObject({}),
+  services: z.array(z.string()).optional(),
+  policies: z.looseObject({}).optional().default({}),
+  faqs: z
+    .array(
+      z.looseObject({
+        q: z.string(),
+        a: z.string(),
+      }),
+    )
+    .optional(),
+  tone_examples: z
+    .array(
+      z.looseObject({
+        customer: z.string(),
+        reply: z.string(),
+      }),
+    )
+    .optional(),
+  escalate_always: z.array(z.string()).optional(),
 });
 
 export const knowledgeBaseRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {

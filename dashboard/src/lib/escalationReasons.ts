@@ -3,13 +3,13 @@ import type { EscalationReason } from "../types/index.ts";
 /** Short human labels for escalation reasons (backend escalation_reason enum). */
 export const escalationReasonLabels: Record<EscalationReason, string> = {
   intent_complaint: "Complaint",
-  intent_refund: "Refund request",
+  intent_refund: "Complaint / dispute",
   intent_unknown: "Unclear request",
   intent_off_topic: "Off topic",
   intent_payment: "Payment question",
   missing_facts: "Missing info",
   always_escalate_phrase: "Sensitive phrase",
-  payment_claim: "Payment claim",
+  payment_claim: "Fee / payment query",
   unapproved_intent: "Needs approval",
   window_closed: "24h window closed",
   parse_error: "AI error",

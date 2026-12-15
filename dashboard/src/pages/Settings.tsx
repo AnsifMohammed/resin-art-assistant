@@ -1,4 +1,5 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import {
   Bot,
@@ -19,7 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useTheme } from "../context/ThemeContext.tsx";
+import { THEME_PRESETS, useTheme, type CustomThemeColors } from "../context/ThemeContext.tsx";
 import { InstagramIcon } from "../components/shared/InstagramIcon.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { StaffPerformanceCard } from "../components/analytics/StaffPerformanceCard.tsx";
@@ -202,7 +203,7 @@ const STAT_ROWS: StatRow[] = [
   { type: "Inbound Messages", get: (d) => d.messages.inbound },
   { type: "AI Auto-Replies", get: (d) => d.repliesBySender?.ai ?? null },
   { type: "Staff Replies", get: (d) => d.repliesBySender?.staff ?? null },
-  { type: "Admin Replies", get: (d) => d.repliesBySender?.owner ?? null },
+  { type: "Recruiter Replies", get: (d) => d.repliesBySender?.owner ?? null },
   { type: "Failed", get: (d) => d.delivery?.failed ?? null },
   { type: "Read Receipts", get: (d) => d.delivery?.read ?? null },
 ];
@@ -289,9 +290,23 @@ function SendingNote() {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Settings() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, customColors, setCustomColors, resetCustomColors } = useTheme();
+  const activeColors: CustomThemeColors = customColors ?? THEME_PRESETS[0]!.colors;
 
-  const [activeSection, setActiveSection] = useState<SettingsSection>("automation");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab") as SettingsSection | null;
+  const [activeSection, setActiveSection] = useState<SettingsSection>(
+    initialTab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "appearance"].includes(initialTab)
+      ? initialTab
+      : "automation",
+  );
+
+  useEffect(() => {
+    const tab = searchParams.get("tab") as SettingsSection | null;
+    if (tab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "appearance"].includes(tab)) {
+      setActiveSection(tab);
+    }
+  }, [searchParams]);
 
   // GET /settings + mutations
   const settings = useSettings();
@@ -415,7 +430,7 @@ export default function Settings() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-24 md:text-28 font-bold font-outfit text-text tracking-tight flex items-center gap-2">
-            <span>Studio Settings</span>
+            <span>Settings</span>
           </h1>
           <p className="text-13 text-text-muted mt-0.5">
             Automation master switch, messaging channels, business hours, and alerts
@@ -460,7 +475,7 @@ export default function Settings() {
           <div className="flex items-center gap-2 text-13 font-medium">
             <AlertTriangle className="w-5 h-5 shrink-0" />
             <span>
-              <strong>AI is paused:</strong> New messages from customers are stored in the inbox but will not be answered automatically.
+              <strong>AI is paused:</strong> New messages from candidates are stored in the inbox but will not be answered automatically.
             </span>
           </div>
           <button
@@ -493,7 +508,11 @@ export default function Settings() {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveSection(item.id as SettingsSection)}
+                onClick={() => {
+                  const next = item.id as SettingsSection;
+                  setActiveSection(next);
+                  setSearchParams(next === "automation" ? {} : { tab: next }, { replace: true });
+                }}
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-13 font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                   isSelected
                     ? "bg-primary text-primary-foreground shadow-xs"
@@ -516,7 +535,7 @@ export default function Settings() {
                 <div>
                   <h2 className="text-18 font-bold font-outfit text-text">AI Automation Engine</h2>
                   <p className="text-13 text-text-muted mt-1">
-                    Master toggle for autonomous replies to price, delivery, and care inquiries.
+                    Master toggle for autonomous replies to candidate screening, job enquiries, and application questions.
                   </p>
                 </div>
                 {paused === undefined ? (
@@ -537,11 +556,11 @@ export default function Settings() {
               </div>
 
               <div className="p-4 rounded-xl border border-border bg-surface-muted space-y-2 text-13 text-text">
-                <p className="font-semibold text-text">How Saba Art AI behaves when active:</p>
+                <p className="font-semibold text-text">How Knowvya AI behaves when active:</p>
                 <ul className="list-disc list-inside space-y-1 text-12 text-text-muted">
-                  <li>Answers routine questions regarding coaster sets, trays, pricing, and care.</li>
+                  <li>Answers routine candidate questions regarding job openings, eligibility, interview steps, and CV submission.</li>
                   <li>Escalates custom orders, urgent shipping, and refunds to the owner or staff.</li>
-                  <li>Detects customer language (Tamil / English) and formats currency in INR (₹).</li>
+                  <li>Detects candidate language (Tamil / English / Malayalam) and screens role, experience, and salary expectations.</li>
                 </ul>
               </div>
             </div>
@@ -562,7 +581,7 @@ export default function Settings() {
             <div className="p-6 rounded-2xl border border-border bg-surface space-y-6">
               <div className="flex items-center justify-between gap-4 pb-3 border-b border-border">
                 <div>
-                  <h2 className="text-18 font-bold font-outfit text-text">Studio Business Hours</h2>
+                  <h2 className="text-18 font-bold font-outfit text-text">Business Hours</h2>
                   <p className="text-13 text-text-muted mt-0.5">
                     Configure operational hours for human staff and after-hours auto-responses.
                   </p>
@@ -579,7 +598,7 @@ export default function Settings() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-12 font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                    Studio Opens
+                    Office Opens
                   </label>
                   <input
                     type="time"
@@ -592,7 +611,7 @@ export default function Settings() {
                 </div>
                 <div>
                   <label className="block text-12 font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                    Studio Closes
+                    Office Closes
                   </label>
                   <input
                     type="time"
@@ -676,7 +695,7 @@ export default function Settings() {
                 <div>
                   <h2 className="text-18 font-bold font-outfit text-text">24-Hour WhatsApp Window Alerts</h2>
                   <p className="text-13 text-text-muted mt-0.5">
-                    Prevent customer chat expiration under Meta's 24-hour customer service window rule.
+                    Prevent candidate chat expiration under Meta's 24-hour customer service window rule.
                   </p>
                 </div>
                 <Toggle
@@ -851,7 +870,7 @@ export default function Settings() {
               <div>
                 <h2 className="text-18 font-bold font-outfit text-text">Dashboard Theme & Appearance</h2>
                 <p className="text-13 text-text-muted mt-0.5">
-                  Choose visual contrast preference for Saba Art dashboard.
+                  Choose visual contrast preference and custom button colors for Knowvya dashboard.
                 </p>
               </div>
 
@@ -873,7 +892,7 @@ export default function Settings() {
                     {theme === "light" && <CheckCircle2 className="w-4 h-4 text-primary" />}
                   </div>
                   <h4 className="font-bold text-14 text-text">Light Theme</h4>
-                  <p className="text-11 text-text-muted">Clean stone #FAFAF9 with warm amber accents</p>
+                  <p className="text-11 text-text-muted">Clean stone #FAFAF9 with Knowvya blue accents</p>
                 </div>
 
                 {/* Dark */}
@@ -917,6 +936,154 @@ export default function Settings() {
                   <p className="text-10 uppercase tracking-wide font-semibold text-text-muted/80">
                     Display preference · this browser only
                   </p>
+                </div>
+              </div>
+
+              {/* Custom Theme & Button Color Builder */}
+              <div className="pt-4 border-t border-border space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-16 font-bold font-outfit text-text">Custom Theme & Button Color Builder</h3>
+                    <p className="text-12 text-text-muted">
+                      Customize primary, secondary, success, and danger button colors across the entire app.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCustomColors();
+                      toast.success("Theme colors reset to default");
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-surface-muted text-12 font-semibold text-text hover:bg-surface cursor-pointer"
+                  >
+                    Reset Default
+                  </button>
+                </div>
+
+                {/* One-click Presets */}
+                <div className="space-y-2">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Presets</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    {THEME_PRESETS.map((preset) => {
+                      const isActive =
+                        customColors?.primary.toLowerCase() === preset.colors.primary.toLowerCase();
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setCustomColors(preset.colors);
+                            toast.success(`Applied ${preset.name} theme`);
+                          }}
+                          className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                            isActive
+                              ? "border-primary bg-primary/10 ring-1 ring-primary"
+                              : "border-border bg-surface-muted/50 hover:bg-surface-muted"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/10 shrink-0"
+                              style={{ backgroundColor: preset.colors.primary }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                              style={{ backgroundColor: preset.colors.teal }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                              style={{ backgroundColor: preset.colors.success }}
+                            />
+                          </div>
+                          <p className="text-11 font-semibold text-text truncate">{preset.name}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Individual Color Pickers */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {(
+                    [
+                      { key: "primary", label: "Primary Button" },
+                      { key: "primaryForeground", label: "Button Text" },
+                      { key: "teal", label: "Secondary Accent" },
+                      { key: "success", label: "Success / Check-In" },
+                      { key: "danger", label: "Danger / Alert" },
+                    ] as const
+                  ).map((item) => (
+                    <div
+                      key={item.key}
+                      className="p-3 rounded-xl border border-border bg-surface-muted/40 space-y-2"
+                    >
+                      <label className="block text-11 font-semibold text-text">{item.label}</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={activeColors[item.key]}
+                          onChange={(e) =>
+                            setCustomColors({
+                              ...activeColors,
+                              [item.key]: e.target.value,
+                            })
+                          }
+                          aria-label={item.label}
+                          className="h-8 w-10 rounded border border-border bg-surface cursor-pointer p-0.5 shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={activeColors[item.key]}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/^#[0-9A-Fa-f]{0,6}$/.test(val)) {
+                              setCustomColors({
+                                ...activeColors,
+                                [item.key]: val,
+                              });
+                            }
+                          }}
+                          className="w-full px-2 py-1 rounded-md border border-border bg-surface font-mono text-11 text-text"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Live Button Preview */}
+                <div className="p-4 rounded-xl border border-border bg-surface-muted/50 space-y-2.5">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                    Live Button Preview
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      className="px-3.5 py-2 rounded-lg bg-primary text-primary-foreground text-12 font-semibold shadow-xs cursor-pointer"
+                    >
+                      Primary Button
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3.5 py-2 rounded-lg bg-teal text-white text-12 font-semibold shadow-xs cursor-pointer"
+                    >
+                      Secondary Action
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3.5 py-2 rounded-lg bg-success text-white text-12 font-semibold shadow-xs cursor-pointer"
+                    >
+                      Success / Check-In
+                    </button>
+                    <button
+                      type="button"
+                      className="px-3.5 py-2 rounded-lg bg-danger text-white text-12 font-semibold shadow-xs cursor-pointer"
+                    >
+                      Danger / Delete
+                    </button>
+                    <span className="px-2.5 py-1 rounded-full bg-primary-soft text-primary-text text-11 font-semibold border border-primary/25">
+                      Active Badge
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

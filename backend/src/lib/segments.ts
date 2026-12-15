@@ -20,10 +20,22 @@ export const NEW_DAYS = 14;
 /** Buyers whose latest order is older than this many days are "inactive". */
 export const INACTIVE_DAYS = 90;
 
-export type Segment = (typeof broadcastSegmentEnum.enumValues)[number];
-export const SEGMENTS: readonly Segment[] = broadcastSegmentEnum.enumValues;
+export const ACTIVE_SEGMENTS = [
+  "all",
+  "favourites",
+  "priority",
+  "new",
+  "screened",
+  "shortlisted",
+  "interview",
+  "placed",
+  "rejected",
+] as const;
 
-/** Segments a single customer can belong to (every customer is in "all"). */
+export type Segment = (typeof ACTIVE_SEGMENTS)[number];
+export const SEGMENTS: readonly Segment[] = ACTIVE_SEGMENTS;
+
+/** Segments a single candidate can belong to (every candidate is in "all"). */
 export type CustomerSegment = Exclude<Segment, "all">;
 
 export interface SegmentFilters {
@@ -89,8 +101,8 @@ export const lastOrderAtSql = (s: OrderStats) =>
 const newSince = sql.raw(`(now() - interval '${NEW_DAYS} days')`);
 const inactiveBefore = sql.raw(`(now() - interval '${INACTIVE_DAYS} days')`);
 
-/** WHERE condition for one segment; undefined for "all". Needs the order stats join. */
-export function segmentCondition(segment: Segment, stats: OrderStats): SQL | undefined {
+/** WHERE condition for one segment; undefined for "all". */
+export function segmentCondition(segment: Segment, _stats?: OrderStats): SQL | undefined {
   switch (segment) {
     case "all":
       return undefined;
@@ -98,16 +110,18 @@ export function segmentCondition(segment: Segment, stats: OrderStats): SQL | und
       return eq(customers.isFavourite, true);
     case "priority":
       return eq(customers.isPriority, true);
-    case "previous_buyers":
-      return sql`${ordersCountSql(stats)} >= 1`;
-    case "repeat_buyers":
-      return sql`${ordersCountSql(stats)} >= 2`;
-    case "never_ordered":
-      return sql`${ordersCountSql(stats)} = 0`;
     case "new":
-      return sql`${customers.createdAt} >= ${newSince}`;
-    case "inactive":
-      return sql`(${ordersCountSql(stats)} >= 1 and ${lastOrderAtSql(stats)} < ${inactiveBefore})`;
+      return eq(customers.leadStage, "new");
+    case "screened":
+      return eq(customers.leadStage, "screened");
+    case "shortlisted":
+      return eq(customers.leadStage, "shortlisted");
+    case "interview":
+      return eq(customers.leadStage, "interview");
+    case "placed":
+      return eq(customers.leadStage, "placed");
+    case "rejected":
+      return eq(customers.leadStage, "rejected");
   }
 }
 
@@ -165,23 +179,25 @@ export function segmentsFor(
   c: {
     isFavourite: boolean;
     isPriority: boolean;
-    createdAt: Date | string;
-    ordersCount: number;
-    lastOrderAt: Date | string | null;
+    leadStage?: string | null;
+    createdAt?: Date | string;
+    ordersCount?: number;
+    lastOrderAt?: Date | string | null;
   },
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): CustomerSegment[] {
   const out: CustomerSegment[] = [];
   if (c.isFavourite) out.push("favourites");
   if (c.isPriority) out.push("priority");
-  if (c.ordersCount >= 1) out.push("previous_buyers");
-  if (c.ordersCount >= 2) out.push("repeat_buyers");
-  const createdAt = toDate(c.createdAt);
-  if (createdAt && createdAt.getTime() >= now.getTime() - NEW_DAYS * DAY_MS) out.push("new");
-  if (c.ordersCount === 0) out.push("never_ordered");
-  const lastOrderAt = toDate(c.lastOrderAt);
-  if (c.ordersCount >= 1 && lastOrderAt && lastOrderAt.getTime() < now.getTime() - INACTIVE_DAYS * DAY_MS) {
-    out.push("inactive");
+  if (
+    c.leadStage === "new" ||
+    c.leadStage === "screened" ||
+    c.leadStage === "shortlisted" ||
+    c.leadStage === "interview" ||
+    c.leadStage === "placed" ||
+    c.leadStage === "rejected"
+  ) {
+    out.push(c.leadStage);
   }
   return out;
 }

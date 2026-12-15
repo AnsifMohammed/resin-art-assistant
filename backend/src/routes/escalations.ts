@@ -15,6 +15,7 @@ import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
+import { requireTeamLeadOrAbove } from "../middleware/requireTeamLeadOrAbove.ts";
 import { emitEscalationAssigned } from "../realtime/events.ts";
 
 const escalationsQuerySchema = z.object({
@@ -28,6 +29,7 @@ const escalationsQuerySchema = z.object({
 
 const assignSchema = z.object({
   userId: z.string().min(1).nullable(),
+  handoffNotes: z.string().trim().max(1000).optional(),
 });
 
 export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
@@ -47,7 +49,7 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
 
       const conditions = [eq(escalations.businessId, businessId)];
 
-      if (request.user.role === "admin") {
+      if (request.user.role !== "employee") {
         conditions.push(isResolved ? isNotNull(escalations.resolvedAt) : isNull(escalations.resolvedAt));
       } else {
         // Staff can only see unresolved escalations (assigned to them or unassigned)
@@ -147,10 +149,10 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     },
   );
 
-  // POST /escalations/:id/assign - Admin only
+  // POST /escalations/:id/assign - Assign or transfer lead/escalation (Team Lead or above)
   app.post<{ Params: { id: string } }>(
     "/escalations/:id/assign",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireTeamLeadOrAbove] },
     async (request) => {
       const { id } = request.params;
       const businessId = request.user.businessId;
@@ -160,7 +162,7 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         throw new AppError(400, "Invalid assign payload", "VALIDATION_ERROR");
       }
 
-      const { userId } = parsed.data;
+      const { userId, handoffNotes } = parsed.data;
 
       // 1. Verify escalation exists in this business
       const [existing] = await db
@@ -199,7 +201,6 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
             and(
               eq(users.id, userId),
               eq(users.businessId, businessId),
-              eq(users.role, "staff"),
               eq(users.active, true),
             ),
           );
@@ -209,10 +210,10 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           !targetUser ||
           targetUser.id !== userId ||
           targetUser.businessId !== businessId ||
-          targetUser.role !== "staff" ||
+          targetUser.role === "super_admin" ||
           !targetUser.active
         ) {
-          throw new AppError(400, "Assignee must be an active staff member of this business", "INVALID_ASSIGNEE");
+          throw new AppError(400, "Assignee must be an active non-super-admin member of this business", "INVALID_ASSIGNEE");
         }
         assignedUserRef = { id: targetUser.id, name: targetUser.name };
       }
@@ -238,17 +239,30 @@ export const escalationRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         throw new AppError(409, "Escalation is already resolved", "ESCALATION_RESOLVED");
       }
 
+      // 3a. Persist lead ownership on customers.assignedToUserId
+      const [convRow] = await db
+        .select({ customerId: conversations.customerId })
+        .from(conversations)
+        .where(eq(conversations.id, existing.conversationId));
+      if (convRow?.customerId) {
+        await db
+          .update(customers)
+          .set({ assignedToUserId: userId })
+          .where(and(eq(customers.id, convRow.customerId), eq(customers.businessId, businessId)));
+      }
+
       // 4. Audit log
       await db.insert(auditLog).values({
         businessId,
         actorId: request.user.sub,
-        actorType: "admin",
+        actorType: request.user.role,
         action: userId === null ? "escalation_unassigned" : "escalation_assigned",
         conversationId: existing.conversationId,
         escalationId: id,
         targetUserId: userId ?? undefined,
         details: {
           assignedToUserId: userId,
+          ...(handoffNotes ? { handoffNotes } : {}),
         },
       });
 

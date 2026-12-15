@@ -301,7 +301,7 @@ export function MessageBubble({ message, senderLabel, pending = false }: Message
       {isEnquiry && (
         <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-11 font-semibold text-primary">
           <Tag className="h-3.5 w-3.5" />
-          <span>Product Enquiry: {String(metadata?.productName || metadata?.slug || "Product")}</span>
+          <span>Job Enquiry: {String(metadata?.productName || metadata?.slug || "Role")}</span>
         </div>
       )}
 

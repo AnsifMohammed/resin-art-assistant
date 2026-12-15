@@ -117,7 +117,7 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // 2. Staff authorization check (before revealing anything else about the conversation)
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         const [openEscalation] = await db
           .select()
           .from(escalations)
@@ -210,7 +210,7 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           conversationId: id,
           businessId,
           direction: "outbound",
-          senderType: request.user.role === "admin" ? "owner" : "staff",
+          senderType: request.user.role !== "employee" ? "owner" : "staff",
           senderId: request.user.sub,
           content: text,
           mediaUrls,
@@ -340,7 +340,7 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // 2. Staff authorization check
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         const [openEscalation] = await db
           .select()
           .from(escalations)
@@ -437,7 +437,7 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const lines = interactiveProducts
           .map((p, idx) => `${idx + 1}. *${p.name}* (${p.price})`)
           .join("\n");
-        text = `${notePrefix}✨ *Our Handcrafted Resin Collection*\n\n${lines}`.trim();
+        text = `${notePrefix}💼 *Knowvya Job Openings*\n\n${lines}`.trim();
       }
 
       // 5. Update conversation state to owner_handling
@@ -453,7 +453,7 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           conversationId: id,
           businessId,
           direction: "outbound",
-          senderType: request.user.role === "admin" ? "owner" : "staff",
+          senderType: request.user.role !== "employee" ? "owner" : "staff",
           senderId: request.user.sub,
           content: text,
           mediaUrls: [],

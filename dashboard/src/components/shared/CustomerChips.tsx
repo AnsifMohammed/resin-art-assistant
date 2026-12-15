@@ -33,22 +33,22 @@ export function CustomerSegmentChips({
     <div className={`flex flex-wrap gap-1.5 ${className}`}>
       {customer.isFavourite && <SegmentBadge type="favourite" />}
       {customer.isPriority && <SegmentBadge type="priority" />}
-      {has("repeat_buyers") && (
-        <span className={`${chip} bg-teal-500/10 text-teal-700 dark:text-teal-300`}>
-          <Repeat size={11} />
-          <span>Repeat buyer</span>
-        </span>
-      )}
       {has("new") && (
         <span className={`${chip} bg-blue-500/10 text-blue-700 dark:text-blue-300`}>
           <Sparkles size={11} />
           <span>New</span>
         </span>
       )}
-      {has("inactive") && (
-        <span className={`${chip} bg-stone-500/10 text-stone-700 dark:text-stone-300`}>
+      {has("shortlisted") && (
+        <span className={`${chip} bg-teal-500/10 text-teal-700 dark:text-teal-300`}>
+          <Repeat size={11} />
+          <span>Shortlisted</span>
+        </span>
+      )}
+      {has("placed") && (
+        <span className={`${chip} bg-emerald-500/10 text-emerald-700 dark:text-emerald-300`}>
           <Clock size={11} />
-          <span>Inactive</span>
+          <span>Placed</span>
         </span>
       )}
       {customer.optedOut && <OptedOutBadge />}

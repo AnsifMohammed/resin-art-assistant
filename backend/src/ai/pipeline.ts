@@ -14,42 +14,24 @@ import { z } from "zod";
 
 const isDev = () => config.NODE_ENV === "development";
 
-/** Gemini request limits: fail fast and escalate instead of hanging the job. */
 export const GEMINI_TIMEOUT_MS = 20_000;
 export const GEMINI_MAX_RETRIES = 2;
-/** Output cap for one decision (the JSON is small; thinking is disabled below). */
-export const GEMINI_MAX_OUTPUT_TOKENS = 1000;
-// Some variety so replies don't repeat word for word; facts stay pinned by the prompt rules.
-export const GEMINI_TEMPERATURE = 0.6;
+export const GEMINI_MAX_OUTPUT_TOKENS = 1200;
+export const GEMINI_TEMPERATURE = 0.5;
 
-/**
- * A key that doesn't look like a real Gemini key (dummy/placeholder values).
- * Classic Google API keys are "AIza" + 35 chars (39 total); newer Google API
- * keys use the "AQ." prefix and are longer.
- */
 export const isPlaceholderKey = (key: string | undefined) =>
   !key ||
   !((key.startsWith("AIza") && key.length >= 39) || (key.startsWith("AQ.") && key.length >= 40));
 
-/**
- * JSON Schema for Gemini structured output, derived from the Zod schema so the
- * two never drift. `$schema` is dropped (not part of Gemini's supported subset).
- * Zod validation after the call remains the source of truth.
- */
 export const aiDecisionJsonSchema: Record<string, unknown> = (() => {
   const { $schema: _ignored, ...schema } = z.toJSONSchema(aiDecisionSchema) as Record<string, unknown>;
   return schema;
 })();
 
-/**
- * Gemini 2.x turns thinking off with `thinkingBudget: 0`; Gemini 3+ rejects that
- * (400 INVALID_ARGUMENT) and takes `thinkingLevel: "minimal"` instead.
- */
 export function thinkingConfigFor(model: string): ThinkingConfig {
   return /^gemini-[12](\.|-)/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: ThinkingLevel.MINIMAL };
 }
 
-/** The keyword mock is ONLY used in DEMO_MODE without a real API key. */
 export const useMockDecisions = config.DEMO_MODE && isPlaceholderKey(config.GEMINI_API_KEY);
 
 export const ai = useMockDecisions
@@ -57,18 +39,11 @@ export const ai = useMockDecisions
   : new GoogleGenAI({
       apiKey: config.GEMINI_API_KEY,
       httpOptions: {
-        // Per-attempt timeout in ms.
         timeout: GEMINI_TIMEOUT_MS,
-        // SDK-level retries: `attempts` includes the first call. Retries only on
-        // 408/429/5xx (SDK default status list) and network errors.
         retryOptions: { attempts: GEMINI_MAX_RETRIES + 1, initialDelay: 1, maxDelay: 8 },
       },
     });
 
-/**
- * Decision returned when the LLM call fails or its output can't be parsed.
- * Always escalates with parse_error; never sends a canned reply.
- */
 export function parseErrorDecision(): AiDecision {
   return {
     intent: "unknown",
@@ -79,173 +54,106 @@ export function parseErrorDecision(): AiDecision {
     escalate_reason: "parse_error",
     suggested_tag: null,
     language_detected: "english",
+    candidate_profile: {},
   };
 }
 
 function mockDemoDecision(text: string): AiDecision {
   const lower = text.toLowerCase();
 
-  if (
-    lower.includes("catalogue") ||
-    lower.includes("catalog") ||
-    lower.includes("show me your designs") ||
-    lower.includes("what products do you have")
-  ) {
+  if (lower.includes("resume") || lower.includes("cv") || lower.includes(".pdf")) {
     return {
-      intent: "product_info",
-      reply: "Here is our handcrafted resin collection! Let me know which one you like 😊",
-      send_catalogue: true,
-      catalogue_product_slugs: [],
-      facts_used: ["products.collection"],
+      intent: "resume_submit",
+      reply: "Thanks for sharing your CV! Our recruitment team is reviewing your profile and will get back to you shortly regarding interview slots.",
+      facts_used: ["policies.screening"],
       missing_facts: [],
       escalate: false,
       escalate_reason: null,
-      suggested_tag: "new_lead",
+      suggested_tag: "screening",
       language_detected: "english",
+      candidate_profile: {
+        suggested_lead_stage: "screened",
+        fit_score: 75,
+      },
     };
   }
 
-  if (lower.includes("customization options") || lower.includes("customisation options")) {
+  if (lower.includes("experience") || lower.includes("years") || lower.includes("fresher") || lower.includes("worked")) {
+    const yrsMatch = lower.match(/(\d+)\s*(?:\+?\s*)?(?:year|yr)/);
+    const yrs = yrsMatch ? Number(yrsMatch[1]) : 0;
+    const level = yrs === 0 ? "Fresher" : yrs <= 2 ? "Junior" : yrs <= 5 ? "Mid" : "Senior";
     return {
-      intent: "custom_order",
-      reply:
-        "Yes! We offer customization like color shades, name/initials engraving, gold/silver foil, and flower preservation. Which design are you interested in customizing? 💕",
-      facts_used: ["products.custom_options"],
+      intent: "experience_share",
+      reply: `Got it, thanks for sharing your background! Which role and preferred location are you looking for, and could you share your updated CV (PDF)?`,
+      facts_used: ["job_openings"],
       missing_facts: [],
       escalate: false,
       escalate_reason: null,
-      suggested_tag: "custom_order",
+      suggested_tag: "screening",
       language_detected: "english",
+      candidate_profile: {
+        experience_years: yrs,
+        experience_level: level,
+        fit_score: Math.min(95, 55 + yrs * 8),
+        suggested_lead_stage: "screened",
+      },
     };
   }
 
-  if (lower.includes("sizes and prices") || lower.includes("size and price")) {
+  if (lower.includes("job") || lower.includes("opening") || lower.includes("vacancy") || lower.includes("hiring") || lower.includes("role")) {
     return {
-      intent: "price",
-      reply:
-        "Here are our available sizes and prices! We have 10cm round (₹1,200), 12 inch (₹2,800), and custom sizes upon request.",
-      facts_used: ["products.sizes"],
+      intent: "job_enquiry",
+      reply: "We're actively hiring across multiple roles! Could you share your years of experience, key skills, and preferred city so I can match you with the best openings?",
+      facts_used: ["job_openings"],
       missing_facts: [],
       escalate: false,
       escalate_reason: null,
-      suggested_tag: "new_lead",
+      suggested_tag: "new_enquiry",
       language_detected: "english",
+      candidate_profile: {
+        suggested_lead_stage: "new",
+      },
     };
   }
 
-  if (lower.includes("refund")) {
+  if (lower.includes("hi") || lower.includes("hello") || lower.includes("hey") || lower.includes("ok") || lower.includes("thanks")) {
     return {
-      intent: "refund",
-      reply: "I understand you are asking for a refund. Let me connect you with the business owner right away.",
-      facts_used: ["policies.cancellation"],
+      intent: "greeting",
+      reply: "Hi! 😊 Welcome to Knowvya. Which job role are you looking for, or would you like to share your CV?",
+      facts_used: [],
       missing_facts: [],
+      escalate: false,
+      escalate_reason: null,
+      suggested_tag: "new_enquiry",
+      language_detected: "english",
+      candidate_profile: {},
+    };
+  }
+
+  if (lower.includes("salary") || lower.includes("ctc") || lower.includes("package")) {
+    return {
+      intent: "salary_query",
+      reply: "Let me connect you with our HR coordinator to discuss compensation details for this role.",
+      facts_used: [],
+      missing_facts: ["Exact salary negotiation range"],
       escalate: true,
-      escalate_reason: "intent_refund",
+      escalate_reason: "intent_salary_query",
       suggested_tag: "follow_up",
       language_detected: "english",
-    };
-  }
-
-  if (lower.includes("paid") || lower.includes("payment")) {
-    return {
-      intent: "payment",
-      reply: "Thank you for the update. Let me check your payment with the owner.",
-      facts_used: [],
-      missing_facts: [],
-      escalate: true,
-      escalate_reason: "always_escalate_phrase",
-      suggested_tag: "payment_pending",
-      language_detected: "english",
-    };
-  }
-
-  if (lower.includes("ocean coaster set") || (lower.includes("coaster") && !text.includes("രൂപ"))) {
-    return {
-      intent: "price",
-      reply: "Hi! 😊 The Ocean Coaster Set of 4 is ₹1,200. We can customise colours and add a name too! Lead time is about 5 days. Interested?",
-      facts_used: ["products.ocean-coaster-set-4.sizes.10cm round.price: 1200"],
-      missing_facts: [],
-      escalate: false,
-      escalate_reason: null,
-      suggested_tag: "new_lead",
-      language_detected: "english",
-    };
-  }
-
-  if (lower.includes("daughter") || (lower.includes("clock") && lower.includes("custom"))) {
-    return {
-      intent: "custom_order",
-      reply: "Of course! 💕 The 12 inch clock with her name is ₹2,800. Which colours does she like? I'll send some options!",
-      facts_used: ["products.resin-clock-12in.sizes.12 inch.price: 2800"],
-      missing_facts: [],
-      escalate: false,
-      escalate_reason: null,
-      suggested_tag: "custom_order",
-      language_detected: "english",
-    };
-  }
-
-  if (lower.includes("bangalore") || lower.includes("deliver")) {
-    return {
-      intent: "delivery",
-      reply: "Yes, we deliver all over India! 🚚 Bangalore takes 7-10 days, shipping is ₹120. Want to place an order?",
-      facts_used: ["delivery.zones: Rest of India (7-10 days, ₹120)"],
-      missing_facts: [],
-      escalate: false,
-      escalate_reason: null,
-      suggested_tag: "new_lead",
-      language_detected: "english",
-    };
-  }
-
-  if (lower.includes("table") || lower.includes("6 foot")) {
-    return {
-      intent: "custom_order",
-      reply: "We'd love to help with custom pieces. Let me check with the owner about 6 foot resin table pricing and availability.",
-      facts_used: [],
-      missing_facts: ["6 foot resin table not in catalogue"],
-      escalate: true,
-      escalate_reason: "missing_facts",
-      suggested_tag: "custom_order",
-      language_detected: "english",
-    };
-  }
-
-  if (text.includes("എത്ര") || text.includes("രൂപ") || lower.includes("keychain")) {
-    return {
-      intent: "price",
-      reply: "Resin Keychain Set of 3 ₹450 ആണ് 😊 Colour, name, shape customise ചെയ്യാം. Interest ഉണ്ടോ?",
-      facts_used: ["products.keychain-set-3.sizes.Standard.price: 450"],
-      missing_facts: [],
-      escalate: false,
-      escalate_reason: null,
-      suggested_tag: "new_lead",
-      language_detected: text.includes("രൂപ") ? "malayalam" : "manglish",
-    };
-  }
-
-  if (lower.includes("care") || lower.includes("clean") || lower.includes("wash")) {
-    return {
-      intent: "care",
-      reply: "Easy! Keep away from direct sunlight and heat, wipe with a dry cloth, don't soak in water. They'll last for years 🌸",
-      facts_used: ["policies.care"],
-      missing_facts: [],
-      escalate: false,
-      escalate_reason: null,
-      suggested_tag: null,
-      language_detected: "english",
+      candidate_profile: {},
     };
   }
 
   return {
     intent: "unknown",
-    reply: "Thank you for reaching out! Let me connect you with our team so we can help you with this.",
+    reply: "Thanks for reaching out! Let me connect you with a recruiter from our team to help you with this.",
     facts_used: [],
     missing_facts: ["Intent not recognized in knowledge base"],
     escalate: true,
     escalate_reason: "intent_unknown",
-    suggested_tag: "new_lead",
+    suggested_tag: "follow_up",
     language_detected: "english",
+    candidate_profile: {},
   };
 }
 
@@ -260,14 +168,10 @@ function extractJson(text: string): unknown {
 
 export async function processAiDecision(params: {
   businessId: string;
-  /** The current batch of customer text (one message per line). */
   incomingText: string;
-  /** Prior messages BEFORE the current batch (the batch itself must not be included). */
   history?: HistoryMessage[];
-  /** Stored customer name and handle, used to address the customer by first name. */
   customerName?: string | null;
   customerHandle?: string | null;
-  /** Product slug when the message originated from a catalogue button click. */
   focusedProductSlug?: string;
 }): Promise<AiDecision> {
   if (!ai) {
@@ -294,8 +198,6 @@ export async function processAiDecision(params: {
         responseJsonSchema: aiDecisionJsonSchema,
         temperature: GEMINI_TEMPERATURE,
         maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
-        // Thinking tokens count against maxOutputTokens; keep thinking off/minimal
-        // so the budget goes to the JSON answer.
         thinkingConfig: thinkingConfigFor(config.GEMINI_MODEL),
       },
     });
@@ -306,7 +208,6 @@ export async function processAiDecision(params: {
       return parseErrorDecision();
     }
 
-    // Message and LLM text are only logged in development (M7). Elsewhere: lengths only.
     if (isDev()) {
       logger.debug({ incomingText: params.incomingText, llmText: text }, "LLM raw response");
     }
@@ -315,7 +216,6 @@ export async function processAiDecision(params: {
     try {
       json = extractJson(text);
     } catch {
-      // SyntaxError messages quote the input, so never log the error itself.
       logger.warn({ llmTextLength: text.length }, "LLM response was not valid JSON, escalating (parse_error)");
       return parseErrorDecision();
     }
@@ -330,7 +230,6 @@ export async function processAiDecision(params: {
     }
     rawDecision = {
       ...validated.data,
-      // Collapse tabs and excessive whitespace from AI reply (can appear when AI mirrors KB JSON indentation)
       reply: validated.data.reply.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim(),
     };
   } catch (err) {

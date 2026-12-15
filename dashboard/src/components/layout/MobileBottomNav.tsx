@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
+  BarChart2,
   LayoutDashboard,
   Inbox,
   AlertOctagon,
-  ShoppingBag,
   MoreHorizontal,
   Users,
-  Layers,
+  CheckSquare,
+  Clock,
   Send,
   FileText,
   BookOpen,
@@ -19,26 +20,39 @@ import {
 } from "lucide-react";
 import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { useAuth } from "../../context/AuthContext.tsx";
+import { canAccessRoute } from "../../guards/permissions.ts";
 import { useEscalations } from "../../hooks/useEscalations.ts";
 
 export function MobileBottomNav() {
-  const { isAdmin, logout } = useAuth();
+  const { role, isAdmin, logout } = useAuth();
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  // Same (shared) query as the sidebar badge and the bell.
   const escalations = useEscalations();
   const hasOpenEscalations = (escalations.data?.length ?? 0) > 0;
 
-  const moreItems = [
-    { to: "/customers", label: "Customers", icon: Users },
-    { to: "/catalogue", label: "Catalogue", icon: Layers },
+  const allMoreItems = [
+    { to: "/super-admin", label: "Executive", icon: BarChart2 },
+    { to: "/analytics", label: "Analytics", icon: LayoutDashboard },
+    { to: "/customers", label: "Leads", icon: Users },
+    { to: "/tasks", label: "Tasks & KPIs", icon: CheckSquare },
+    { to: "/hr", label: "HR Portal", icon: Clock },
     { to: "/broadcast", label: "Broadcast", icon: Send },
     { to: "/templates", label: "Templates", icon: FileText },
     { to: "/ig-comments", label: "IG Comments", icon: InstagramIcon },
     { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
     { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
-    { to: "/users", label: "Users & Staff", icon: UserCheck },
+    { to: "/users", label: "Users", icon: UserCheck },
     { to: "/settings", label: "Settings", icon: Settings },
   ];
+
+  const moreItems = allMoreItems.filter((item) => canAccessRoute(role, item.to));
+  const homeTo = canAccessRoute(role, "/super-admin")
+    ? "/super-admin"
+    : canAccessRoute(role, "/analytics")
+      ? "/analytics"
+      : "/tasks";
+  const homeLabel =
+    homeTo === "/super-admin" ? "Executive" : homeTo === "/analytics" ? "Analytics" : "Tasks";
+  const HomeIcon = homeTo === "/super-admin" ? BarChart2 : homeTo === "/analytics" ? LayoutDashboard : CheckSquare;
 
   return (
     <>
@@ -47,15 +61,15 @@ export function MobileBottomNav() {
           {isAdmin ? (
             <>
               <NavLink
-                to="/analytics"
+                to={homeTo}
                 className={({ isActive }) =>
                   `flex flex-col items-center justify-center min-w-[56px] h-full transition ${
                     isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
                   }`
                 }
               >
-                <LayoutDashboard size={20} />
-                <span className="text-[10px] mt-0.5">Analytics</span>
+                <HomeIcon size={20} />
+                <span className="text-[10px] mt-0.5">{homeLabel}</span>
               </NavLink>
 
               <NavLink
@@ -84,15 +98,15 @@ export function MobileBottomNav() {
               </NavLink>
 
               <NavLink
-                to="/orders"
+                to="/hr"
                 className={({ isActive }) =>
                   `flex flex-col items-center justify-center min-w-[56px] h-full transition ${
                     isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
                   }`
                 }
               >
-                <ShoppingBag size={20} />
-                <span className="text-[10px] mt-0.5">Orders</span>
+                <Clock size={20} />
+                <span className="text-[10px] mt-0.5">HR</span>
               </NavLink>
 
               <button
@@ -107,25 +121,61 @@ export function MobileBottomNav() {
           ) : (
             <>
               <NavLink
-                to="/escalations"
+                to="/inbox"
                 className={({ isActive }) =>
-                  `flex flex-col items-center justify-center min-w-[72px] h-full relative transition ${
+                  `flex flex-col items-center justify-center min-w-[56px] h-full transition ${
                     isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
                   }`
                 }
               >
-                <AlertOctagon size={22} />
-                <span className="text-[11px] mt-1">Escalations</span>
-                {hasOpenEscalations && <span className="absolute top-2 right-5 w-2 h-2 rounded-full bg-rose-500" />}
+                <Inbox size={20} />
+                <span className="text-[10px] mt-0.5">Inbox</span>
+              </NavLink>
+
+              <NavLink
+                to="/tasks"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center min-w-[56px] h-full transition ${
+                    isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
+                  }`
+                }
+              >
+                <CheckSquare size={20} />
+                <span className="text-[10px] mt-0.5">My Tasks</span>
+              </NavLink>
+
+              <NavLink
+                to="/hr"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center min-w-[56px] h-full transition ${
+                    isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
+                  }`
+                }
+              >
+                <Clock size={20} />
+                <span className="text-[10px] mt-0.5">Attendance</span>
+              </NavLink>
+
+              <NavLink
+                to="/escalations"
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center min-w-[56px] h-full relative transition ${
+                    isActive ? "text-primary-text font-semibold" : "text-text-muted hover:text-text"
+                  }`
+                }
+              >
+                <AlertOctagon size={20} />
+                <span className="text-[10px] mt-0.5">Escalations</span>
+                {hasOpenEscalations && <span className="absolute top-2 right-3 w-2 h-2 rounded-full bg-rose-500" />}
               </NavLink>
 
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="flex flex-col items-center justify-center min-w-[72px] h-full text-danger transition"
+                className="flex flex-col items-center justify-center min-w-[56px] h-full text-danger transition"
               >
-                <LogOut size={22} />
-                <span className="text-[11px] mt-1">Log out</span>
+                <LogOut size={20} />
+                <span className="text-[10px] mt-0.5">Log out</span>
               </button>
             </>
           )}

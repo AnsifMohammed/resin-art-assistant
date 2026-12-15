@@ -24,7 +24,7 @@ const mkId = () => "da_" + nanoid();
 const [admin] = await db
   .select()
   .from(users)
-  .where(and(eq(users.businessId, config.BUSINESS_ID), eq(users.role, "admin")));
+  .where(and(eq(users.businessId, config.BUSINESS_ID), eq(users.role, "super_admin")));
 
 if (!admin) {
   console.error("No admin user found for businessId:", config.BUSINESS_ID);
@@ -148,28 +148,28 @@ type ConvDef = {
   handle: string;
   channelId: string;
   state: "ai_active" | "escalated" | "owner_handling" | "paused";
-  tag: "new_lead" | "custom_order" | "payment_pending" | "order_confirmed" | "follow_up" | null;
+  tag: "new_enquiry" | "screening" | "interview_scheduled" | "offer_sent" | "follow_up" | null;
   lastMsgDaysAgo: number;
 };
 
 const convDefs: ConvDef[] = [
   // ai_active – recent
-  { handle: "919876540001", channelId: waChannel.id, state: "ai_active",       tag: "new_lead",        lastMsgDaysAgo: 1 },
-  { handle: "919876540002", channelId: waChannel.id, state: "ai_active",       tag: "custom_order",    lastMsgDaysAgo: 2 },
+  { handle: "919876540001", channelId: waChannel.id, state: "ai_active",       tag: "new_enquiry",        lastMsgDaysAgo: 1 },
+  { handle: "919876540002", channelId: waChannel.id, state: "ai_active",       tag: "screening",    lastMsgDaysAgo: 2 },
   { handle: "ig_user_lakshmi", channelId: igChannel.id, state: "ai_active",   tag: "follow_up",       lastMsgDaysAgo: 3 },
-  { handle: "ig_user_priya",   channelId: igChannel.id, state: "ai_active",   tag: "order_confirmed", lastMsgDaysAgo: 4 },
+  { handle: "ig_user_priya",   channelId: igChannel.id, state: "ai_active",   tag: "offer_sent", lastMsgDaysAgo: 4 },
   // ai_active – older
-  { handle: "919876540003", channelId: waChannel.id, state: "ai_active",       tag: "payment_pending", lastMsgDaysAgo: 12 },
-  { handle: "ig_user_divya",   channelId: igChannel.id, state: "ai_active",   tag: "new_lead",        lastMsgDaysAgo: 18 },
+  { handle: "919876540003", channelId: waChannel.id, state: "ai_active",       tag: "interview_scheduled", lastMsgDaysAgo: 12 },
+  { handle: "ig_user_divya",   channelId: igChannel.id, state: "ai_active",   tag: "new_enquiry",        lastMsgDaysAgo: 18 },
   // escalated (3) – these get open escalations
   { handle: "919876540004", channelId: waChannel.id, state: "escalated",       tag: "follow_up",       lastMsgDaysAgo: 1 },
-  { handle: "ig_user_meera",   channelId: igChannel.id, state: "escalated",   tag: "custom_order",    lastMsgDaysAgo: 2 },
+  { handle: "ig_user_meera",   channelId: igChannel.id, state: "escalated",   tag: "screening",    lastMsgDaysAgo: 2 },
   { handle: "919876540005", channelId: waChannel.id, state: "escalated",       tag: null,              lastMsgDaysAgo: 3 },
   // owner_handling (2)
-  { handle: "ig_user_sunita",  channelId: igChannel.id, state: "owner_handling", tag: "custom_order", lastMsgDaysAgo: 1 },
-  { handle: "919876540006", channelId: waChannel.id, state: "owner_handling",  tag: "payment_pending", lastMsgDaysAgo: 5 },
+  { handle: "ig_user_sunita",  channelId: igChannel.id, state: "owner_handling", tag: "screening", lastMsgDaysAgo: 1 },
+  { handle: "919876540006", channelId: waChannel.id, state: "owner_handling",  tag: "interview_scheduled", lastMsgDaysAgo: 5 },
   // paused (1)
-  { handle: "ig_user_kavitha", channelId: igChannel.id, state: "paused",      tag: "new_lead",        lastMsgDaysAgo: 20 },
+  { handle: "ig_user_kavitha", channelId: igChannel.id, state: "paused",      tag: "new_enquiry",        lastMsgDaysAgo: 20 },
 ];
 
 const convInsertValues = convDefs.map((def) => {

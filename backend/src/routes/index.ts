@@ -7,6 +7,7 @@ import { conversationRoutes } from "./conversations.ts";
 import { customerRoutes } from "./customers.ts";
 import { escalationRoutes } from "./escalations.ts";
 import { healthRoutes } from "./health.ts";
+import { hrRoutes } from "./hr.ts";
 import { igCommentsRoutes } from "./ig-comments.ts";
 import { legalRoutes } from "./legal.ts";
 import { mediaRoutes } from "./media.ts";
@@ -19,6 +20,7 @@ import { replyRoutes } from "./reply.ts";
 import { resolveRoutes } from "./resolve.ts";
 import { settingsRoutes } from "./settings.ts";
 import { simulateRoutes } from "./simulate.ts";
+import { taskRoutes } from "./tasks.ts";
 import { templateRoutes } from "./templates.ts";
 import { userRoutes } from "./users.ts";
 import { webhookRoutes } from "./webhooks.ts";
@@ -47,6 +49,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(analyticsRoutes);
   await app.register(auditLogRoutes);
   await app.register(igCommentsRoutes);
+  await app.register(hrRoutes);
+  await app.register(taskRoutes);
   await app.register(webhookRoutes);
   await app.register(websocketRoutes);
 }

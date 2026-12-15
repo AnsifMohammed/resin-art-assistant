@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ChangeEvent } from "react";
-import { AlertTriangle, FileText, Film, Loader2, Package, Paperclip, Send, X } from "lucide-react";
+import { AlertTriangle, Briefcase, FileText, Film, Loader2, Package, Paperclip, Send, X } from "lucide-react";
+
+const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
 import { toast } from "sonner";
 import { uploadMedia } from "../../api/media.ts";
 import { cn } from "../../lib/cn.ts";
@@ -322,16 +324,38 @@ export function ReplyBox({
               <span className="xl:hidden">Template</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setCatalogueOpen(true)}
-              disabled={disabled}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-surface px-2 py-1 text-11 font-medium text-text transition-colors hover:bg-surface-muted cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-12"
-              title="Share product catalogue"
-            >
-              <Package className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-              <span>Catalogue</span>
-            </button>
+            {ECOMMERCE_ENABLED ? (
+              <button
+                type="button"
+                onClick={() => setCatalogueOpen(true)}
+                disabled={disabled}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-surface px-2 py-1 text-11 font-medium text-text transition-colors hover:bg-surface-muted cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-12"
+                title="Share product catalogue"
+              >
+                <Package className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                <span>Catalogue</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const snippet =
+                    "Hi! Here are our current open roles at Knowvya:\n" +
+                    "• Full Stack Developer (React / Node.js) — 1–4 yrs\n" +
+                    "• Inside Sales Executive — 0–3 yrs (Freshers welcome)\n" +
+                    "• Talent Acquisition Specialist — 1–3 yrs\n\n" +
+                    "Please share your preferred role, experience, and updated CV (PDF) so we can fast-track your profile.";
+                  setText((prev) => (prev.trim() ? `${prev.trim()}\n\n${snippet}` : snippet));
+                  textareaRef.current?.focus();
+                }}
+                disabled={disabled || windowClosed}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-surface px-2 py-1 text-11 font-medium text-text transition-colors hover:bg-surface-muted cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 sm:text-12"
+                title="Insert open job roles message"
+              >
+                <Briefcase className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="hidden sm:inline">Job Opening</span>
+              </button>
+            )}
 
             {/* Hidden native device file input supporting photos, videos, PDFs, Word, PPT, Excel, TXT */}
             <input

@@ -11,8 +11,18 @@ export type ISODateString = string;
 
 // ─── Enums (mirror pgEnum values in schema.ts) ───────────────────────────────
 
-export const ROLES = ["admin", "staff"] as const;
+export const ROLES = ["super_admin", "hr_manager", "team_lead", "employee"] as const;
 export type Role = (typeof ROLES)[number];
+
+export const LEAD_STAGES = [
+  "new",
+  "screened",
+  "shortlisted",
+  "interview",
+  "placed",
+  "rejected",
+] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
 
 export const CHANNEL_TYPES = ["instagram", "whatsapp"] as const;
 export type ChannelType = (typeof CHANNEL_TYPES)[number];
@@ -21,10 +31,10 @@ export const CONV_STATES = ["ai_active", "escalated", "owner_handling", "paused"
 export type ConvState = (typeof CONV_STATES)[number];
 
 export const CONV_TAGS = [
-  "new_lead",
-  "custom_order",
-  "payment_pending",
-  "order_confirmed",
+  "new_enquiry",
+  "screening",
+  "interview_scheduled",
+  "offer_sent",
   "follow_up",
 ] as const;
 export type ConvTag = (typeof CONV_TAGS)[number];
@@ -71,12 +81,14 @@ export type LanguageDetected = "english" | "malayalam" | "manglish";
 export type ActorType = "admin" | "staff" | "ai" | "system";
 
 export const DEFAULT_TEMPLATE_CATEGORIES = [
-  "delivery",
-  "festive",
-  "custom_order",
-  "payment",
+  "screening",
+  "interview",
+  "offer",
+  "rejection",
+  "follow_up",
   "general",
-  "production_progress",
+  "attendance",
+  "task",
 ] as const;
 export const TEMPLATE_CATEGORIES = DEFAULT_TEMPLATE_CATEGORIES;
 export type TemplateCategory = string;
@@ -196,6 +208,20 @@ export interface Customer {
   optedOut?: boolean;
   optedOutAt?: ISODateString | null;
   optOutSource?: "keyword" | "admin" | null;
+  leadStage?: LeadStage;
+  experienceYears?: number | null;
+  experienceLevel?: string | null;
+  jobPreferences?: {
+    roles?: string[];
+    shift?: string;
+    locations?: string[];
+    expectedCtc?: string;
+  };
+  skills?: string[];
+  leadCategory?: string | null;
+  fitScore?: number | null;
+  resumeUrl?: string | null;
+  assignedToUserId?: string | null;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 }
@@ -502,6 +528,7 @@ export interface CreateUserRequest {
   name: string;
   email: string;
   password: string;
+  role?: "hr_manager" | "team_lead" | "employee";
 }
 
 export interface UpdateUserRequest {
@@ -590,35 +617,48 @@ export interface KbToneExample {
 }
 
 /** Shape of docs/knowledge-base.json (snake_case: stored verbatim in jsonb). */
+export interface KbJobOpening {
+  id: string;
+  title: string;
+  category?: string;
+  experience_required?: string;
+  skills: string[];
+  locations: string[];
+  shift?: string;
+  ctc_range?: string;
+  openings?: number;
+  status?: "open" | "paused" | "closed";
+  [key: string]: unknown;
+}
+
+export interface KbFaq {
+  q: string;
+  a: string;
+}
+
 export interface KnowledgeBaseData {
   business_name: string;
-  products: KbProduct[];
-  custom_orders: {
-    note: string;
-    lead_time_extra_days: number;
-    items_not_in_catalogue: string;
-    bulk_discount_qty?: number;
-    bulk_discount_percent?: number;
-  };
-  delivery: {
-    zones: KbDeliveryZone[];
-    courier: string;
-  };
-  payment: {
-    methods: string[];
-    advance_percent: number;
-    balance: string;
-    upi_id: string;
-  };
+  tagline?: string;
+  location?: string;
+  working_hours?: string;
+  job_openings?: KbJobOpening[];
+  services?: string[];
+  faqs?: KbFaq[];
   policies: {
-    returns: string;
-    cancellation: string;
-    care: string;
-    warranty: string;
-    [key: string]: string;
+    screening?: string;
+    candidate_fee?: string;
+    resume_format?: string;
+    interview_mode?: string;
+    [key: string]: string | undefined;
   };
   tone_examples: KbToneExample[];
-  escalate_always: string[];
+  escalate_always?: string[];
+  // Legacy optional fields preserved if present in DB
+  products?: KbProduct[];
+  custom_orders?: Record<string, unknown>;
+  delivery?: Record<string, unknown>;
+  payment?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 export interface KnowledgeBaseResponse {
@@ -648,7 +688,7 @@ export interface AnalyticsPersonMessageItem {
   outbound: number;
   total: number;
   ordersCount?: number;
-  contactType?: "customer" | "lead";
+  contactType?: "customer" | "lead" | "placed";
   replied?: boolean;
 }
 
@@ -713,6 +753,11 @@ export interface AnalyticsResponse {
   /** Per-person replies and average response time (owner + staff), replies desc. */
   staffPerformance?: StaffPerformanceItem[];
   delivery?: { failed: number; read: number };
+  /** Recruitment CRM metrics (Knowvya). */
+  leadPipeline?: Array<{ stage: string; count: number }>;
+  workforce?: { totalActive: number; checkedIn: number; checkedOut: number; absent: number };
+  taskSummary?: { total: number; completed: number; overdue: number; completionRate: number };
+  leads?: { newInPeriod: number; placed: number; prevNewInPeriod: number };
 }
 
 export interface StaffPerformanceItem {
@@ -756,11 +801,11 @@ export interface AnalyticsAttention {
   openEscalations: number;
   oldestOpenEscalationAt?: ISODateString | null;
   windowsClosingSoon: number;
-  pendingOrders: number;
-  unpaidBalance: number;
+  pendingOrders?: number;
+  unpaidBalance?: number;
 }
 
-export type AnalyticsTrendKey = "revenue" | "orders" | "messages" | "autoReplyRate" | "avgResponseTimeSeconds";
+export type AnalyticsTrendKey = "revenue" | "orders" | "messages" | "autoReplyRate" | "avgResponseTimeSeconds" | "leads";
 
 export interface AnalyticsTrend {
   current: number;
@@ -907,9 +952,10 @@ export const IG_REPLY_MODES = ["none", "public", "dm", "both"] as const;
 export type IgReplyMode = (typeof IG_REPLY_MODES)[number];
 
 export const IG_COMMENT_CATEGORIES = [
-  "price",
-  "custom_order",
-  "availability",
+  "job_enquiry",
+  "how_to_apply",
+  "salary",
+  "eligibility",
   "compliment",
   "question",
   "complaint",
@@ -931,9 +977,10 @@ export const IG_COMMENT_ACTIONS = [
 export type IgCommentAction = (typeof IG_COMMENT_ACTIONS)[number];
 
 export const IG_COMMENT_CATEGORY_LABELS: Record<IgCommentCategory, string> = {
-  price: "Price",
-  custom_order: "Custom order",
-  availability: "Availability",
+  job_enquiry: "Job Enquiry",
+  how_to_apply: "How to Apply",
+  salary: "Salary",
+  eligibility: "Eligibility",
   compliment: "Compliment",
   question: "Question",
   complaint: "Complaint",
@@ -1454,11 +1501,12 @@ export interface OrderNotificationListResponse {
 export const CUSTOMER_SEGMENTS = [
   "favourites",
   "priority",
-  "previous_buyers",
-  "repeat_buyers",
   "new",
-  "never_ordered",
-  "inactive",
+  "screened",
+  "shortlisted",
+  "interview",
+  "placed",
+  "rejected",
 ] as const;
 export type CustomerSegment = (typeof CUSTOMER_SEGMENTS)[number];
 
@@ -1466,14 +1514,15 @@ export const SEGMENTS = ["all", ...CUSTOMER_SEGMENTS] as const;
 export type Segment = (typeof SEGMENTS)[number];
 
 export const SEGMENT_LABELS: Record<Segment, string> = {
-  all: "All",
-  favourites: "Favourites",
+  all: "All candidates",
+  favourites: "Starred",
   priority: "Priority",
-  previous_buyers: "Previous buyers",
-  repeat_buyers: "Repeat buyers",
-  new: "New",
-  never_ordered: "Never ordered",
-  inactive: "Inactive",
+  new: "New leads",
+  screened: "Screened",
+  shortlisted: "Shortlisted",
+  interview: "In interview",
+  placed: "Placed",
+  rejected: "Rejected",
 };
 
 export const CUSTOMER_SORTS = ["recent", "spend", "orders", "name"] as const;
@@ -1499,6 +1548,20 @@ export interface CustomerListItem {
   ordersCount: number;
   contactType?: "customer" | "lead";
   contactTypeOverride?: "customer" | null;
+  leadStage?: LeadStage;
+  experienceYears?: number | null;
+  experienceLevel?: string | null;
+  jobPreferences?: {
+    roles?: string[];
+    shift?: string;
+    locations?: string[];
+    expectedCtc?: string;
+  };
+  skills?: string[];
+  leadCategory?: string | null;
+  fitScore?: number | null;
+  resumeUrl?: string | null;
+  assignedToUserId?: string | null;
   /** Rupees. */
   totalSpend: number;
   lastOrderAt: ISODateString | null;
@@ -1508,6 +1571,10 @@ export interface CustomerListItem {
 export interface CustomerListParams extends PageParams {
   segment?: Segment;
   type?: "all" | "customer" | "lead";
+  leadStage?: LeadStage;
+  experienceLevel?: string;
+  leadCategory?: string;
+  assignedToUserId?: string;
   search?: string;
   city?: string;
   language?: string;
@@ -1540,6 +1607,9 @@ export interface UpdateCustomerRequest {
   optedOut?: boolean;
   /** Admin: "customer" force-marks a lead as a customer; null clears the override. */
   contactTypeOverride?: "customer" | null;
+  leadStage?: LeadStage;
+  assignedToUserId?: string | null;
+  resumeUrl?: string | null;
 }
 
 export interface CustomerOrderSummary {

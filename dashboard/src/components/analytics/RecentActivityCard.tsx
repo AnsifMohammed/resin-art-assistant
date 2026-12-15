@@ -213,10 +213,9 @@ export function RecentActivityCard() {
   }, []);
 
   // Query audit log infinitely (30 per page). Filters are applied server-side:
-  // All = none, AI/Staff = actorType, Orders = actions starting with "order_".
+  // All = none, AI/Staff = actorType.
   const infiniteQuery = useInfiniteAuditLog({
     actorType: filter === "ai" ? "ai" : filter === "staff" ? "staff" : undefined,
-    actionPrefix: filter === "order" ? "order_" : undefined,
     limit: 30,
   });
 
@@ -308,9 +307,9 @@ export function RecentActivityCard() {
           </span>
         </div>
 
-        {/* Filter Pills [All | AI | Staff | Orders] */}
+        {/* Filter Pills [All | AI | Recruiter] */}
         <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-muted border border-border text-[11px] font-medium">
-          {(["all", "ai", "staff", "order"] as const).map((cat) => (
+          {(["all", "ai", "staff"] as const).map((cat) => (
             <button
               key={cat}
               type="button"
@@ -321,7 +320,7 @@ export function RecentActivityCard() {
                   : "text-text-muted hover:text-text"
               }`}
             >
-              {cat === "all" ? "All" : cat === "ai" ? "AI" : cat === "staff" ? "Staff" : "Orders"}
+              {cat === "all" ? "All" : cat === "ai" ? "AI" : "Recruiter"}
             </button>
           ))}
         </div>

@@ -345,7 +345,7 @@ function TemplateEditor({
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [customCategoryInput, setCustomCategoryInput] = useState("");
   const [channel, setChannel] = useState<TemplateChannel>(template?.channel ?? "both");
-  const [body, setBody] = useState(template?.body ?? "Hi {customerName}! ");
+  const [body, setBody] = useState(template?.body ?? "Hi {CandidateName}! ");
   const [isActive, setIsActive] = useState(template?.isActive ?? true);
   const [metaTemplateName, setMetaTemplateName] = useState(template?.metaTemplateName ?? "");
   const [metaStatus, setMetaStatus] = useState<MetaTemplateStatus>(template?.metaStatus ?? "not_submitted");
@@ -515,7 +515,7 @@ function TemplateEditor({
         <input
           id="tmpl-name"
           type="text"
-          placeholder="e.g. Order Confirmed, Festive Onam"
+          placeholder="e.g. Interview Invite, Offer Letter"
           value={name}
           maxLength={NAME_MAX_LENGTH + 20}
           onChange={(e) => {
@@ -643,7 +643,7 @@ function TemplateEditor({
             setBody(e.target.value);
             clearError("body");
           }}
-          placeholder="Type message text... (e.g. Hi {customerName}! Your order is on the way.)"
+          placeholder="Type message text... (e.g. Hi {CandidateName}! Your interview is scheduled for {InterviewDate}.)"
           className={`${inputClass(Boolean(errors.body) || overLimit)} p-3 font-mono leading-relaxed`}
         />
         <FieldError
@@ -809,7 +809,7 @@ function TemplateEditor({
           }`}
         >
           <div className="p-3 rounded-xl bg-surface border border-border text-13 text-text leading-relaxed shadow-xs">
-            <TemplateBody body={body || "Hi {customerName}..."} />
+            <TemplateBody body={body || "Hi {CandidateName}..."} />
           </div>
         </div>
       </div>
@@ -941,7 +941,7 @@ export default function TemplatesPage() {
       <div className="rounded-xl border border-border bg-surface p-6 sm:p-10">
         <EmptyState
           title="No templates yet"
-          description="Save replies you send often, like order confirmations and delivery updates, and reuse them in one click."
+          description="Save messages you send often, like interview invitations and screening updates, and reuse them in one click."
           action={{ label: "New template", onClick: () => openEditor(null) }}
         />
       </div>
@@ -986,7 +986,7 @@ export default function TemplatesPage() {
             )}
           </h1>
           <p className="text-13 text-text-muted mt-0.5">
-            Pre-approved messaging snippets with auto-fill variables for WhatsApp and Instagram
+            Pre-built messaging templates with auto-fill variables for candidate communication
           </p>
         </div>
 

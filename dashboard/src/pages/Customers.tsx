@@ -13,11 +13,13 @@ import {
   Loader2,
   MapPin,
   MessageSquare,
+  Plus,
   Search,
   Sparkles,
   Star,
   Table as TableIcon,
   TrendingUp,
+  Upload,
   Users,
   X,
   Zap,
@@ -30,12 +32,21 @@ import { CustomerSegmentChips, OptedOutBadge } from "../components/shared/Custom
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { Skeleton } from "../components/shared/Skeleton.tsx";
 import { SlideOver } from "../components/shared/SlideOver.tsx";
+import { Modal } from "../components/ui/Modal.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
-import { useCustomer, useCustomerOrders, useInfiniteCustomers, useUpdateCustomer } from "../hooks/useCustomers.ts";
+import {
+  useCreateCustomer,
+  useCustomer,
+  useImportCustomers,
+  useInfiniteCustomers,
+  useUpdateCustomer,
+} from "../hooks/useCustomers.ts";
+import { useUsers } from "../hooks/useUsers.ts";
 import { useDebounced } from "../hooks/useDebounced.ts";
-import { CUSTOMER_LANGUAGES, formatRupees, languageLabel } from "../lib/customers.ts";
+import { CUSTOMER_LANGUAGES, languageLabel } from "../lib/customers.ts";
 import { customerLabel, formatDateTime, formatRelative, formatShortDate, humanize } from "../lib/format.ts";
 import {
+  LEAD_STAGES,
   SEGMENT_LABELS,
   SEGMENTS,
   type ChannelType,
@@ -57,9 +68,9 @@ const TABLE_COLS =
   "grid grid-cols-[minmax(250px,2.4fr)_minmax(140px,1.2fr)_minmax(180px,1.6fr)_75px_125px_105px_120px_110px]";
 
 const SORT_LABELS: Record<CustomerSort, string> = {
-  recent: "Sort by Recent",
-  spend: "Sort by Spend",
-  orders: "Sort by Orders",
+  recent: "Sort by Last Contacted",
+  spend: "Sort by Fit Score",
+  orders: "Sort by Experience",
   name: "Sort by Name",
 };
 
@@ -92,11 +103,6 @@ function initials(c: CustomerListItem): string {
       .map((w) => w.charAt(0).toUpperCase())
       .join("");
   return c.handleOrPhone.replace(/^[@+]/, "").charAt(0).toUpperCase() || "?";
-}
-
-/** Average order value; null when the customer has no orders. */
-function averageOrderValue(c: CustomerListItem): number | null {
-  return c.ordersCount > 0 ? Math.round(c.totalSpend / c.ordersCount) : null;
 }
 
 // ─── Mutations shared by cards, rows and the slide-over ──────────────────────
@@ -257,19 +263,21 @@ function ProfileRow({ label, children }: { label: string; children: ReactNode })
 function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem; open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const detail = useCustomer(initial.id);
-  const orders = useCustomerOrders(initial.id);
+  const usersQuery = useUsers();
   const actions = useCustomerActions();
   const [confirmOptOut, setConfirmOptOut] = useState(false);
   const [confirmContactType, setConfirmContactType] = useState<"customer" | "lead" | null>(null);
+  const [resumeDraft, setResumeDraft] = useState<string | null>(null);
   const c = detail.data ?? initial;
   const name = customerLabel(c);
+  const skills = Array.isArray(c.skills) ? c.skills : [];
 
   return (
     <>
       <SlideOver
         open={open}
         onClose={onClose}
-        title="Customer Profile"
+        title="Candidate Profile"
         subtitle={c.optedOut ? undefined : "Click a name or city to edit"}
         badge={c.optedOut ? <OptedOutBadge /> : undefined}
         widthClass="max-w-md"
@@ -314,12 +322,63 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
 
         <div className="grid grid-cols-2 gap-3 text-center">
           <div className="p-3 rounded-lg border border-border bg-surface-muted">
-            <p className="text-11 text-text-muted font-medium">Lifetime Spend</p>
-            <p className="text-18 font-bold font-outfit text-text mt-0.5 tabular-nums">{formatRupees(c.totalSpend)}</p>
+            <p className="text-11 text-text-muted font-medium">Experience</p>
+            <p className="text-18 font-bold font-outfit text-text mt-0.5 tabular-nums">
+              {c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}
+            </p>
           </div>
           <div className="p-3 rounded-lg border border-border bg-surface-muted">
-            <p className="text-11 text-text-muted font-medium">Orders</p>
-            <p className="text-18 font-bold font-outfit text-text mt-0.5 tabular-nums">{c.ordersCount}</p>
+            <p className="text-11 text-text-muted font-medium">Fit Score</p>
+            <p className="text-18 font-bold font-outfit text-text mt-0.5 tabular-nums">
+              {c.fitScore != null ? `${c.fitScore}/100` : "—"}
+            </p>
+          </div>
+        </div>
+
+        {/* Lead Stage & Recruiter Assignment */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted mb-1">
+              Pipeline Stage
+            </label>
+            <select
+              value={c.leadStage ?? "new"}
+              disabled={actions.pending}
+              onChange={(e) =>
+                actions.save(c, { leadStage: e.target.value as typeof LEAD_STAGES[number] }, `Stage updated to ${humanize(e.target.value)}`)
+              }
+              className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-12 font-semibold text-text"
+            >
+              {LEAD_STAGES.map((st) => (
+                <option key={st} value={st}>
+                  {humanize(st)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted mb-1">
+              Assigned Recruiter
+            </label>
+            <select
+              value={c.assignedToUserId ?? ""}
+              disabled={actions.pending}
+              onChange={(e) =>
+                actions.save(
+                  c,
+                  { assignedToUserId: e.target.value || null },
+                  e.target.value ? "Recruiter assigned" : "Recruiter unassigned",
+                )
+              }
+              className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-12 font-semibold text-text"
+            >
+              <option value="">Unassigned</option>
+              {(usersQuery.data ?? []).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({humanize(u.role)})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -327,20 +386,22 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
           <ProfileRow label="Channel">{c.channel === "whatsapp" ? "WhatsApp" : "Instagram"}</ProfileRow>
           <ProfileRow label="Handle / phone">{c.handleOrPhone}</ProfileRow>
           <ProfileRow label="Language">{languageLabel(c.language)}</ProfileRow>
+          <ProfileRow label="Experience Level">{c.experienceLevel ?? "—"}</ProfileRow>
+          <ProfileRow label="Category">{c.leadCategory ?? "—"}</ProfileRow>
           <ProfileRow label="Last active">{lastActive(c)}</ProfileRow>
-          <ProfileRow label="Customer since">
+          <ProfileRow label="Added on">
             <span title={formatDateTime(c.createdAt)}>{formatShortDate(c.createdAt)}</span>
           </ProfileRow>
-          <ProfileRow label="Contact Type">
+          <ProfileRow label="Status">
             <div className="flex items-center gap-2">
               <span
                 className={
                   c.contactType === "customer"
                     ? "rounded-md px-1.5 py-0.5 text-11 font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "rounded-md px-1.5 py-0.5 text-11 font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : "rounded-md px-1.5 py-0.5 text-11 font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300"
                 }
               >
-                {c.contactType === "customer" ? "Customer" : "Lead"}
+                {c.contactType === "customer" ? "Placed" : "Lead"}
               </span>
               {c.contactType === "lead" && (
                 <button
@@ -349,10 +410,10 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
                   disabled={actions.pending}
                   className="cursor-pointer text-10 font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Mark as Customer
+                  Mark as Placed
                 </button>
               )}
-              {c.contactType === "customer" && c.contactTypeOverride === "customer" && c.ordersCount === 0 && (
+              {c.contactType === "customer" && c.contactTypeOverride === "customer" && (
                 <button
                   type="button"
                   onClick={() => setConfirmContactType("lead")}
@@ -391,60 +452,81 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
           />
         </div>
 
-        <div className="space-y-2">
+        {/* Skills & Job Preferences */}
+        {skills.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Skills</p>
+            <div className="flex flex-wrap gap-1.5">
+              {skills.map((sk) => (
+                <span key={sk} className="px-2 py-0.5 rounded-md border border-border bg-surface-muted text-11 text-text">
+                  {sk}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {c.jobPreferences && (
+          <div className="p-3 rounded-lg border border-border bg-surface-muted/50 space-y-1 text-12">
+            <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Job Preferences</p>
+            {c.jobPreferences.roles?.length ? (
+              <p><span className="text-text-muted">Roles:</span> {c.jobPreferences.roles.join(", ")}</p>
+            ) : null}
+            {c.jobPreferences.locations?.length ? (
+              <p><span className="text-text-muted">Locations:</span> {c.jobPreferences.locations.join(", ")}</p>
+            ) : null}
+            {c.jobPreferences.expectedCtc ? (
+              <p><span className="text-text-muted">Expected CTC:</span> {c.jobPreferences.expectedCtc}</p>
+            ) : null}
+            {c.jobPreferences.shift ? (
+              <p><span className="text-text-muted">Shift:</span> {c.jobPreferences.shift}</p>
+            ) : null}
+          </div>
+        )}
+
+        {/* Resume / CV */}
+        <div className="space-y-1.5 p-3 rounded-lg border border-border bg-surface-muted/50">
           <div className="flex items-center justify-between">
-            <p className="text-12 font-semibold uppercase tracking-wider text-text-muted">Recent Orders</p>
+            <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Resume / CV</p>
             <button
               type="button"
-              onClick={() => navigate("/orders")}
-              className="text-11 font-semibold text-primary-text hover:underline inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => setResumeDraft(resumeDraft !== null ? null : (c.resumeUrl ?? ""))}
+              className="text-11 font-semibold text-primary-text hover:underline cursor-pointer"
             >
-              All orders <ExternalLink className="w-3 h-3" />
+              {resumeDraft !== null ? "Cancel" : c.resumeUrl ? "Edit link" : "Add link"}
             </button>
           </div>
-          {orders.isPending ? (
-            <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : orders.isError ? (
-            <div className="p-3 rounded-lg border border-border text-12 text-text-muted flex items-center justify-between">
-              <span>Couldn't load orders</span>
+          {resumeDraft !== null ? (
+            <div className="flex gap-1.5">
+              <input
+                type="url"
+                value={resumeDraft}
+                onChange={(e) => setResumeDraft(e.target.value)}
+                placeholder="https://..."
+                className="flex-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-12 text-text"
+              />
               <button
                 type="button"
-                onClick={() => void orders.refetch()}
-                className="font-semibold text-text hover:underline cursor-pointer"
+                onClick={() => {
+                  actions.save(c, { resumeUrl: resumeDraft.trim() || null }, "Resume link updated");
+                  setResumeDraft(null);
+                }}
+                className="rounded-lg bg-primary px-3 py-1 text-12 font-semibold text-primary-foreground cursor-pointer"
               >
-                Retry
+                Save
               </button>
             </div>
-          ) : orders.data.length === 0 ? (
-            <p className="p-3 rounded-lg border border-dashed border-border text-12 text-text-muted text-center">
-              No orders yet
-            </p>
+          ) : c.resumeUrl ? (
+            <a
+              href={c.resumeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-12 font-medium text-primary-text hover:underline break-all"
+            >
+              View Resume / CV <ExternalLink className="w-3 h-3" />
+            </a>
           ) : (
-            <ul className="divide-y divide-border/50 rounded-lg border border-border">
-              {orders.data.slice(0, 5).map((o) => (
-                <li key={o.id}>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/orders")}
-                    className="w-full flex items-center justify-between gap-3 px-3 py-2 text-left hover:bg-surface-muted cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-13 font-semibold text-text truncate">{o.orderNo}</p>
-                      <p className="text-11 text-text-muted">
-                        {humanize(o.status)} · {o.itemsCount} item{o.itemsCount === 1 ? "" : "s"} ·{" "}
-                        {formatShortDate(o.createdAt)}
-                      </p>
-                    </div>
-                    <span className="text-13 font-bold font-outfit text-text tabular-nums">
-                      {formatRupees(o.totalAmount)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <p className="text-12 text-text-muted">No resume attached yet.</p>
           )}
         </div>
 
@@ -500,15 +582,15 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
 
 type TableChip = CustomerSegment | "opted_out";
 const TABLE_CHIP_LABELS: Partial<Record<TableChip, string>> = {
-  repeat_buyers: "Repeat buyer",
+  shortlisted: "Shortlisted",
   new: "New",
-  inactive: "Inactive",
+  placed: "Placed",
   opted_out: "Opted out",
 };
 
 /** Segment chips for a table row: at most two, then "+n". Favourite/priority live in the Actions column. */
 function TableSegmentChips({ customer }: { customer: CustomerListItem }) {
-  const chips: TableChip[] = (["repeat_buyers", "new", "inactive"] as const).filter((s) =>
+  const chips: TableChip[] = (["shortlisted", "new", "placed"] as const).filter((s) =>
     customer.segments.includes(s),
   );
   if (customer.optedOut) chips.push("opted_out");
@@ -551,12 +633,12 @@ function TableSegmentChips({ customer }: { customer: CustomerListItem }) {
 
 /** `sort` marks headers that re-sort the list when clicked (the API sorts one way per key). */
 const TABLE_HEADERS: Array<{ label: string; align?: "right"; sort?: CustomerSort }> = [
-  { label: "Customer", sort: "name" },
+  { label: "Candidate", sort: "name" },
   { label: "Location & Lang" },
-  { label: "Segments & Tier" },
-  { label: "Orders", align: "right", sort: "orders" },
-  { label: "Lifetime Spend", align: "right", sort: "spend" },
-  { label: "AOV", align: "right" },
+  { label: "Pipeline & Stage" },
+  { label: "Exp (yrs)", align: "right", sort: "orders" },
+  { label: "Fit Score", align: "right", sort: "spend" },
+  { label: "Category", align: "right" },
   { label: "Activity", sort: "recent" },
   { label: "Actions", align: "right" },
 ];
@@ -676,7 +758,7 @@ function CustomerTable({
         </div>
 
         {loading ? (
-          <div role="rowgroup" aria-label="Loading customers">
+          <div role="rowgroup" aria-label="Loading leads">
             {Array.from({ length: 8 }, (_, i) => (
               <div
                 key={i}
@@ -736,13 +818,12 @@ function CustomerTable({
                   >
                     <div role="cell" className="inline-flex items-center gap-2">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                      <span>Loading more customers…</span>
+                      <span>Loading more leads…</span>
                     </div>
                   </div>
                 );
               }
               const name = customerLabel(c);
-              const aov = averageOrderValue(c);
               const status = getActivityStatus(c.lastMessageAt);
               return (
                 <div
@@ -814,31 +895,31 @@ function CustomerTable({
                     <TableSegmentChips customer={c} />
                   </div>
 
-                  {/* 4. Orders Column */}
+                  {/* 4. Experience Column */}
                   <div role="cell" className={`${cell} ${right} tabular-nums text-text font-semibold text-13`}>
-                    {c.ordersCount > 0 ? (
+                    {c.experienceYears != null ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-muted text-text font-outfit border border-border/50">
-                        {c.ordersCount}
+                        {c.experienceYears}y
                       </span>
                     ) : (
-                      <span className="text-text-muted">0</span>
+                      <span className="text-text-muted">—</span>
                     )}
                   </div>
 
-                  {/* 5. Lifetime Spend Column */}
+                  {/* 5. Fit Score Column */}
                   <div role="cell" className={`${cell} ${right} tabular-nums font-bold font-outfit text-13`}>
-                    {c.totalSpend > 0 ? (
-                      <span className={c.totalSpend >= 5000 ? "text-amber-600 dark:text-amber-400 font-extrabold" : "text-text"}>
-                        {formatRupees(c.totalSpend)}
+                    {c.fitScore != null ? (
+                      <span className={c.fitScore >= 75 ? "text-emerald-600 dark:text-emerald-400 font-extrabold" : "text-text"}>
+                        {c.fitScore}/100
                       </span>
                     ) : (
-                      <span className="text-text-muted font-normal">₹0</span>
+                      <span className="text-text-muted font-normal">—</span>
                     )}
                   </div>
 
-                  {/* 6. AOV Column */}
-                  <div role="cell" className={`${cell} ${right} tabular-nums text-12 text-text-muted`}>
-                    {aov === null ? <span className="text-text-muted">—</span> : formatRupees(aov)}
+                  {/* 6. Category Column */}
+                  <div role="cell" className={`${cell} ${right} text-12 text-text-muted truncate`}>
+                    {c.leadCategory ?? "—"}
                   </div>
 
                   {/* 7. Last Active Column */}
@@ -900,15 +981,17 @@ function CustomerKpiRibbon({
   activeSegment: Segment;
   onSelectSegment: (segment: Segment) => void;
 }) {
-  const totalRevenue = useMemo(() => {
-    return customers.reduce((sum, c) => sum + (c.totalSpend || 0), 0);
+  const avgFitScore = useMemo(() => {
+    const scored = customers.filter((c) => c.fitScore != null);
+    if (scored.length === 0) return null;
+    return Math.round(scored.reduce((s, c) => s + (c.fitScore ?? 0), 0) / scored.length);
   }, [customers]);
 
-  const totalOrders = useMemo(() => {
-    return customers.reduce((sum, c) => sum + (c.ordersCount || 0), 0);
-  }, [customers]);
-
-  const avgOrderValue = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
+  const placedRate = useMemo(() => {
+    const totalAll = counts?.all ?? total;
+    if (!totalAll) return 0;
+    return Math.round(((counts?.placed ?? 0) / totalAll) * 100);
+  }, [counts, total]);
 
   const optedInCount = useMemo(() => {
     return customers.filter((c) => !c.optedOut).length;
@@ -934,7 +1017,7 @@ function CustomerKpiRibbon({
   }
 
   const isAll = activeSegment === "all";
-  const isRepeat = activeSegment === "repeat_buyers";
+  const isRepeat = activeSegment === "shortlisted";
   const isPriority = activeSegment === "priority";
   const isNew = activeSegment === "new";
 
@@ -973,15 +1056,15 @@ function CustomerKpiRibbon({
             )}
           </div>
           <p className="text-11 text-text-muted mt-1 truncate">
-            {counts?.new ?? 0} new · {counts?.inactive ?? 0} inactive
+            {counts?.new ?? 0} new · {counts?.placed ?? 0} placed
           </p>
         </div>
       </button>
 
-      {/* 2. Repeat Buyers */}
+      {/* 2. Shortlisted */}
       <button
         type="button"
-        onClick={() => onSelectSegment(isRepeat ? "all" : "repeat_buyers")}
+        onClick={() => onSelectSegment(isRepeat ? "all" : "shortlisted")}
         aria-pressed={isRepeat}
         className={`p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer relative group flex flex-col justify-between min-h-[72px] sm:min-h-[76px] ${
           isRepeat
@@ -991,7 +1074,7 @@ function CustomerKpiRibbon({
       >
         <div className="flex items-center justify-between text-text-muted">
           <span className="text-11 font-semibold uppercase tracking-wider text-text-muted">
-            Repeat Buyers
+            Shortlisted
           </span>
           <div className={`w-7 h-7 rounded-lg flex items-center justify-center transition-transform group-hover:scale-105 ${
             isRepeat ? "bg-amber-500 text-white" : "bg-amber-500/10 text-amber-500"
@@ -1002,7 +1085,7 @@ function CustomerKpiRibbon({
         <div className="mt-1">
           <div className="flex items-baseline gap-2">
             <span className="text-20 sm:text-22 font-bold font-outfit text-text tabular-nums leading-none">
-              {counts?.repeat_buyers ?? 0}
+              {counts?.shortlisted ?? 0}
             </span>
             {isRepeat && (
               <span className="text-10 font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 uppercase">
@@ -1011,7 +1094,7 @@ function CustomerKpiRibbon({
             )}
           </div>
           <p className="text-11 text-text-muted mt-1 truncate">
-            {formatRupees(totalRevenue)} spend · {totalOrders} orders
+            {avgFitScore != null ? `Avg Fit: ${avgFitScore}/100` : `${counts?.interview ?? 0} in interview`}
           </p>
         </div>
       </button>
@@ -1049,7 +1132,7 @@ function CustomerKpiRibbon({
             )}
           </div>
           <p className="text-11 text-text-muted mt-1 truncate">
-            {counts?.favourites ?? 0} starred · {formatRupees(avgOrderValue)} AOV
+            {counts?.favourites ?? 0} starred · {placedRate}% placed
           </p>
         </div>
       </button>
@@ -1101,6 +1184,8 @@ export default function Customers() {
   const navigate = useNavigate();
   const [segment, setSegment] = useState<Segment>("all");
   const [contactTypeFilter, setContactTypeFilter] = useState<"all" | "customer" | "lead">("all");
+  const [leadStageFilter, setLeadStageFilter] = useState<string>("");
+  const [experienceFilter, setExperienceFilter] = useState<string>("");
   const [searchInput, setSearchInput] = useState("");
   const [language, setLanguage] = useState("");
   const [channel, setChannel] = useState<ChannelType | "">("");
@@ -1118,6 +1203,94 @@ export default function Customers() {
   // `selected` stays set while the slide-over animates out.
   const [selected, setSelectedState] = useState<CustomerListItem | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [addLeadOpen, setAddLeadOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newCity, setNewCity] = useState("");
+  const [newExp, setNewExp] = useState("");
+  const [newSkills, setNewSkills] = useState("");
+  const [newNotes, setNewNotes] = useState("");
+  const createLead = useCreateCustomer();
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [csvText, setCsvText] = useState("");
+  const importLeads = useImportCustomers();
+
+  const handleAddLead = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newPhone.trim()) {
+      toast.error("Name and phone/handle are required");
+      return;
+    }
+    createLead.mutate(
+      {
+        name: newName.trim(),
+        handleOrPhone: newPhone.trim(),
+        channel: "whatsapp",
+        city: newCity.trim() || null,
+        experienceYears: newExp ? Math.max(0, parseInt(newExp, 10) || 0) : null,
+        skills: newSkills
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        notes: newNotes.trim() || null,
+      },
+      {
+        onSuccess: () => {
+          toast.success("Lead added");
+          setAddLeadOpen(false);
+          setNewName("");
+          setNewPhone("");
+          setNewCity("");
+          setNewExp("");
+          setNewSkills("");
+          setNewNotes("");
+        },
+        onError: (err) => toast.error("Failed to add lead", { description: err.message }),
+      },
+    );
+  };
+
+  const handleImportCsv = () => {
+    const lines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      toast.error("Paste CSV rows or upload a CSV file first");
+      return;
+    }
+    const startIdx = lines[0]?.toLowerCase().includes("name") && lines[0]?.toLowerCase().includes("phone") ? 1 : 0;
+    const leads = lines.slice(startIdx).map((line) => {
+      const cols = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+      const [cname = "", phone = "", city = "", exp = "", skillsRaw = "", notes = ""] = cols;
+      return {
+        name: cname || "Candidate",
+        handleOrPhone: phone,
+        channel: "whatsapp" as const,
+        city: city || null,
+        experienceYears: exp ? Math.max(0, parseInt(exp, 10) || 0) : null,
+        skills: skillsRaw ? skillsRaw.split(/[;|]/).map((s) => s.trim()).filter(Boolean) : [],
+        notes: notes || null,
+      };
+    }).filter((l) => l.handleOrPhone.length >= 3);
+
+    if (leads.length === 0) {
+      toast.error("No valid rows found (expected: name,phone,city,experienceYears,skills,notes)");
+      return;
+    }
+
+    importLeads.mutate(leads, {
+      onSuccess: (res) => {
+        toast.success(`Imported ${res.createdCount} leads`, {
+          description: res.skippedDuplicates > 0 ? `${res.skippedDuplicates} duplicates skipped` : undefined,
+        });
+        setImportOpen(false);
+        setCsvText("");
+      },
+      onError: (err) => toast.error("Import failed", { description: err.message }),
+    });
+  };
   const setSelected = (c: CustomerListItem) => {
     setSelectedState(c);
     setDetailOpen(true);
@@ -1127,6 +1300,8 @@ export default function Customers() {
 
   // Changing any filter swaps the query key, so the infinite list restarts from page 1.
   const params: Omit<CustomerListParams, "page" | "limit"> = { segment, type: contactTypeFilter, sort };
+  if (leadStageFilter) params.leadStage = leadStageFilter as NonNullable<CustomerListParams["leadStage"]>;
+  if (experienceFilter) params.experienceLevel = experienceFilter;
   if (search) params.search = search.slice(0, 100);
   if (language) params.language = language;
   if (channel) params.channel = channel;
@@ -1156,7 +1331,7 @@ export default function Customers() {
         <div
           className="h-full overflow-y-auto custom-scrollbar pr-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"
           aria-busy="true"
-          aria-label="Loading customers"
+          aria-label="Loading leads"
         >
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="p-5 rounded-xl border border-border bg-surface space-y-4">
@@ -1193,7 +1368,7 @@ export default function Customers() {
     body = (
       <div className="p-12 text-center rounded-2xl border border-border bg-surface">
         <AlertCircle className="mx-auto mb-2 h-8 w-8 text-danger" aria-hidden />
-        <p className="text-14 font-semibold text-text">Couldn't load customers</p>
+        <p className="text-14 font-semibold text-text">Couldn't load leads</p>
         <p className="mt-1 text-12 text-text-muted">{query.error.message}</p>
         <button
           type="button"
@@ -1210,21 +1385,21 @@ export default function Customers() {
         {filtersActive ? (
           <EmptyState
             icon={Search}
-            title="No customers match"
-            description="Try a different search, city or language."
+            title="No leads match"
+            description="Try a different search, stage, city or language."
             action={{ label: "Clear filters", onClick: clearFilters }}
           />
         ) : segment !== "all" ? (
           <EmptyState
             icon={Users}
-            title={`No ${SEGMENT_LABELS[segment].toLowerCase()} customers`}
-            description="Customers appear here once they match this segment."
+            title={`No ${SEGMENT_LABELS[segment].toLowerCase()} leads`}
+            description="Candidates appear here once they match this stage."
           />
         ) : (
           <EmptyState
             icon={Users}
-            title="No customers yet"
-            description="Everyone who messages you on WhatsApp or Instagram will be listed here."
+            title="No leads yet"
+            description="Candidates who message you on WhatsApp or Instagram—or are added manually—appear here."
           />
         )}
       </div>
@@ -1310,14 +1485,16 @@ export default function Customers() {
 
                   <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg border border-border/40 bg-surface-muted text-center text-12">
                     <div>
-                      <span className="text-11 text-text-muted block">Spend</span>
-                      <strong className={`tabular-nums font-outfit text-14 ${isVip ? "text-amber-600 dark:text-amber-400 font-extrabold" : "text-text"}`}>
-                        {formatRupees(c.totalSpend)}
+                      <span className="text-11 text-text-muted block">Fit Score</span>
+                      <strong className={`tabular-nums font-outfit text-14 ${(c.fitScore ?? 0) >= 75 ? "text-emerald-600 dark:text-emerald-400 font-extrabold" : "text-text"}`}>
+                        {c.fitScore != null ? `${c.fitScore}/100` : "—"}
                       </strong>
                     </div>
                     <div>
-                      <span className="text-11 text-text-muted block">Orders</span>
-                      <strong className="text-text tabular-nums font-outfit text-14">{c.ordersCount}</strong>
+                      <span className="text-11 text-text-muted block">Experience</span>
+                      <strong className="text-text tabular-nums font-outfit text-14">
+                        {c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}
+                      </strong>
                     </div>
                   </div>
                 </div>
@@ -1389,7 +1566,7 @@ export default function Customers() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shrink-0">
         <div className="min-w-0">
           <h1 className="text-24 md:text-28 font-bold font-outfit text-text tracking-tight flex items-center gap-2 truncate">
-            <span>Customer Directory</span>
+            <span>Lead Directory</span>
             {counts && (
               <span className="px-2 py-0.5 rounded-full text-12 font-bold bg-primary/10 text-primary-text shrink-0">
                 {counts.all}
@@ -1397,18 +1574,34 @@ export default function Customers() {
             )}
           </h1>
           <p className="text-13 text-text-muted mt-0.5 truncate">
-            Buyer segments, spend & conversations
+            Candidates by pipeline stage, fit score & recruiter
           </p>
         </div>
 
-        {/* View Mode Toggle & Total Counter */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* View Mode Toggle & Lead Actions */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAddLeadOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-12 font-semibold hover:opacity-90 cursor-pointer shadow-2xs"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Lead</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface text-text text-12 font-semibold hover:bg-surface-muted cursor-pointer shadow-2xs"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CSV</span>
+          </button>
           <div className="flex items-center rounded-lg border border-border bg-surface p-0.5 text-11 font-medium">
             {(
               [
                 { id: "all", label: "All", count: counts?.all },
-                { id: "customer", label: "Customers", count: counts?.previous_buyers },
-                { id: "lead", label: "Leads", count: counts?.never_ordered },
+                { id: "customer", label: "Placed", count: counts?.placed },
+                { id: "lead", label: "Leads", count: counts ? Math.max(0, counts.all - counts.placed) : undefined },
               ] as const
             ).map((tab) => (
               <button
@@ -1484,8 +1677,7 @@ export default function Customers() {
           <div className="flex items-center gap-2 text-11 text-text">
             <Info className="w-3.5 h-3.5 text-primary shrink-0" />
             <span>
-              <strong>Segments update automatically:</strong> new = joined in the last 14 days, inactive = last order
-              over 90 days ago. Star favourites and mark priority customers to target in broadcasts.
+              <strong>Lead stages update automatically:</strong> New → Screened → Shortlisted → Interview → Placed. Star favourites and mark priority candidates to target in broadcasts.
             </span>
           </div>
           <button
@@ -1498,6 +1690,47 @@ export default function Customers() {
           </button>
         </div>
       )}
+
+      {/* ─── Recruitment Pipeline Stage & Experience Filters ──────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: "", label: "All Stages" },
+            { id: "new", label: "New" },
+            { id: "screened", label: "Screened" },
+            { id: "shortlisted", label: "Shortlisted" },
+            { id: "interview", label: "Interview" },
+            { id: "placed", label: "Placed" },
+            { id: "rejected", label: "Rejected" },
+          ].map((st) => (
+            <button
+              key={st.id || "all"}
+              type="button"
+              onClick={() => setLeadStageFilter(st.id)}
+              className={`px-2.5 py-1 rounded-lg border text-11 font-semibold transition-colors cursor-pointer ${
+                leadStageFilter === st.id
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-surface text-text-muted border-border hover:text-text"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          value={experienceFilter}
+          onChange={(e) => setExperienceFilter(e.target.value)}
+          aria-label="Filter by experience level"
+          className="h-7 px-2.5 rounded-lg border border-border bg-surface text-11 font-medium text-text cursor-pointer"
+        >
+          <option value="">All Experience</option>
+          <option value="Fresher">Fresher</option>
+          <option value="Junior">Junior (1–2y)</option>
+          <option value="Mid">Mid (3–5y)</option>
+          <option value="Senior">Senior (5y+)</option>
+        </select>
+      </div>
 
       {/* ─── Single-Line Unified Filter Bar ───────────────────────────────────── */}
       <div className="p-2 rounded-xl border border-border bg-surface flex flex-wrap items-center gap-2 shrink-0 shadow-2xs">
@@ -1614,6 +1847,138 @@ export default function Customers() {
       {selected && (
         <CustomerDetail key={selected.id} initial={selected} open={detailOpen} onClose={() => setDetailOpen(false)} />
       )}
+
+      {/* ─── Add Lead Modal ───────────────────────────────────────────────────── */}
+      <Modal open={addLeadOpen} onClose={() => setAddLeadOpen(false)} title="Add New Lead">
+        <form onSubmit={handleAddLead} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-11 font-semibold text-text-muted mb-1">Full Name *</label>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Karthik Raja"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+              />
+            </div>
+            <div>
+              <label className="block text-11 font-semibold text-text-muted mb-1">WhatsApp Phone *</label>
+              <input
+                type="text"
+                required
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="e.g. 919876543210"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+              />
+            </div>
+            <div>
+              <label className="block text-11 font-semibold text-text-muted mb-1">City</label>
+              <input
+                type="text"
+                value={newCity}
+                onChange={(e) => setNewCity(e.target.value)}
+                placeholder="Coimbatore"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+              />
+            </div>
+            <div>
+              <label className="block text-11 font-semibold text-text-muted mb-1">Experience (Years)</label>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={newExp}
+                onChange={(e) => setNewExp(e.target.value)}
+                placeholder="2"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-11 font-semibold text-text-muted mb-1">Skills (comma-separated)</label>
+            <input
+              type="text"
+              value={newSkills}
+              onChange={(e) => setNewSkills(e.target.value)}
+              placeholder="React, TypeScript, Node.js"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+            />
+          </div>
+          <div>
+            <label className="block text-11 font-semibold text-text-muted mb-1">Notes</label>
+            <textarea
+              rows={2}
+              value={newNotes}
+              onChange={(e) => setNewNotes(e.target.value)}
+              placeholder="Preferred role, notice period, expected CTC..."
+              className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setAddLeadOpen(false)}
+              className="px-3.5 py-2 rounded-lg border border-border bg-surface text-12 font-semibold text-text cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createLead.isPending}
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-12 font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {createLead.isPending ? "Adding…" : "Add Lead"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ─── Import Leads CSV Modal ───────────────────────────────────────────── */}
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import Leads (CSV)">
+        <div className="space-y-3">
+          <p className="text-12 text-text-muted">
+            Upload a <code>.csv</code> file or paste rows with columns:{" "}
+            <code>name,phone,city,experienceYears,skills,notes</code> (separate multiple skills with <code>;</code>).
+          </p>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              file.text().then((txt) => setCsvText(txt));
+            }}
+            className="block w-full text-12 text-text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-border file:text-12 file:font-semibold file:bg-surface-muted file:text-text cursor-pointer"
+          />
+          <textarea
+            rows={6}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={"name,phone,city,experienceYears,skills,notes\nPriya Nair,919876543210,Coimbatore,2,React;Node.js,Immediate joiner"}
+            className="w-full px-3 py-2 rounded-lg border border-border bg-surface font-mono text-11 text-text"
+          />
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setImportOpen(false)}
+              className="px-3.5 py-2 rounded-lg border border-border bg-surface text-12 font-semibold text-text cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={importLeads.isPending}
+              onClick={handleImportCsv}
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-12 font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {importLeads.isPending ? "Importing…" : "Import Leads"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

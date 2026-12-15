@@ -4,10 +4,13 @@ import {
   Search,
   Bell,
   BellRing,
+  Clock,
+  LogIn,
   Sun,
   Moon,
+  Palette,
   ChevronDown,
-  LogOut,
+  LogOut as LogOutIcon,
   Sparkles,
   Maximize,
   Minimize,
@@ -15,10 +18,12 @@ import {
   AlertTriangle,
   Send,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "../../lib/cn.ts";
 import { useAuth } from "../../context/AuthContext.tsx";
 import { useTheme } from "../../context/ThemeContext.tsx";
 import { useEscalations } from "../../hooks/useEscalations.ts";
+import { useHRStatus, useCheckIn, useCheckOut } from "../../hooks/useHR.ts";
 import { useOrderNotifications, useOrders } from "../../hooks/useOrders.ts";
 import { usePushNotifications } from "../../hooks/usePushNotifications.ts";
 import { useSocket } from "../../hooks/useSocket.ts";
@@ -35,20 +40,23 @@ interface TopBarProps {
   automation: AutomationControl;
 }
 
+const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
+
 const PAGE_TITLES: Record<string, { title: string; section?: string }> = {
+  "/super-admin": { title: "Executive", section: "Overview" },
   "/analytics": { title: "Analytics", section: "Overview" },
   "/inbox": { title: "Inbox", section: "Overview" },
   "/escalations": { title: "Escalations", section: "Overview" },
-  "/orders": { title: "Orders", section: "Commerce" },
-  "/customers": { title: "Customers", section: "Commerce" },
-  "/catalogue": { title: "Catalogue", section: "Commerce" },
+  "/customers": { title: "Leads", section: "Recruitment" },
+  "/tasks": { title: "Tasks & KPIs", section: "Recruitment" },
+  "/hr": { title: "HR Portal", section: "HR & Manage" },
   "/broadcast": { title: "Broadcast", section: "Engage" },
   "/templates": { title: "Templates", section: "Engage" },
   "/ig-comments": { title: "IG Comments", section: "Engage" },
-  "/knowledge-base": { title: "Knowledge Base", section: "Manage" },
-  "/audit-log": { title: "Audit Log", section: "Manage" },
-  "/users": { title: "Users & Staff", section: "Manage" },
-  "/settings": { title: "Settings", section: "Manage" },
+  "/knowledge-base": { title: "Knowledge Base", section: "HR & Manage" },
+  "/audit-log": { title: "Audit Log", section: "HR & Manage" },
+  "/users": { title: "Users", section: "HR & Manage" },
+  "/settings": { title: "Settings", section: "HR & Manage" },
 };
 
 /** Realtime connection status from the shared RealtimeProvider (polls every 5s while not connected). */
@@ -95,18 +103,18 @@ function NotificationsMenu() {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role !== "employee";
   const escalations = useEscalations();
-  const ordersQuery = useOrders({ status: "in_production" }, { enabled: isAdmin });
-  const orderNotificationsQuery = useOrderNotifications(10, { enabled: isAdmin });
+  const ordersQuery = useOrders({ status: "in_production" }, { enabled: ECOMMERCE_ENABLED && isAdmin });
+  const orderNotificationsQuery = useOrderNotifications(10, { enabled: ECOMMERCE_ENABLED && isAdmin });
   const push = usePushNotifications();
 
   const orderNotifications = useMemo(
-    () => orderNotificationsQuery.data?.notifications ?? [],
+    () => (ECOMMERCE_ENABLED ? (orderNotificationsQuery.data?.notifications ?? []) : []),
     [orderNotificationsQuery.data]
   );
 
-  const storageKey = `resin_read_order_notifications_${user?.id || "guest"}`;
+  const storageKey = `knowvya_read_order_notifications_${user?.id || "guest"}`;
   const [readIds, setReadIds] = useState<Set<string>>(() => {
     try {
       const stored = localStorage.getItem(storageKey);
@@ -163,6 +171,7 @@ function NotificationsMenu() {
   }, [open]);
 
   const overdueProductionOrders = useMemo(() => {
+    if (!ECOMMERCE_ENABLED) return [];
     const list = ordersQuery.data?.orders ?? [];
     return list
       .map((o) => {
@@ -506,11 +515,15 @@ function FullscreenToggle() {
 
 export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, role, isAdmin, logout } = useAuth();
   const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme();
   const pageTitle = usePageTitleValue();
 
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const hrStatus = useHRStatus();
+  const checkIn = useCheckIn();
+  const checkOut = useCheckOut();
 
   const currentPath = location.pathname;
   const pageMeta = PAGE_TITLES[currentPath] ?? {
@@ -543,6 +556,51 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
             ⌘K
           </kbd>
         </button>
+
+        {/* Check-In / Check-Out Persistent Toggle */}
+        {hrStatus.data && (
+          !hrStatus.data.checkedIn ? (
+            <button
+              type="button"
+              disabled={checkIn.isPending}
+              onClick={() =>
+                checkIn.mutate(undefined, {
+                  onSuccess: () => toast.success("Checked in for today"),
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Check-in failed"),
+                })
+              }
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-11 font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer disabled:opacity-50 shrink-0"
+              title="Check in for today's shift"
+            >
+              <LogIn size={13} />
+              <span className="hidden sm:inline">Check In</span>
+            </button>
+          ) : !hrStatus.data.checkedOut ? (
+            <button
+              type="button"
+              disabled={checkOut.isPending}
+              onClick={() =>
+                checkOut.mutate(undefined, {
+                  onSuccess: () => toast.success("Checked out for today"),
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Check-out failed"),
+                })
+              }
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-11 font-semibold bg-amber-600 text-white hover:bg-amber-700 transition cursor-pointer disabled:opacity-50 shrink-0"
+              title="Check out and end shift"
+            >
+              <LogOutIcon size={13} />
+              <span className="hidden sm:inline">Check Out</span>
+            </button>
+          ) : (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-11 font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0"
+              title="Shift completed today"
+            >
+              <Clock size={12} />
+              Checked Out
+            </span>
+          )
+        )}
 
         {/* Connection Dot */}
         <ConnectionDot />
@@ -596,6 +654,19 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
             <Moon size={18} className="text-stone-700 transition-transform hover:-rotate-12" />
           )}
         </button>
+
+        {/* Custom Theme Builder shortcut (Super Admin) */}
+        {role === "super_admin" && (
+          <button
+            type="button"
+            onClick={() => navigate("/settings?tab=appearance")}
+            className="p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-surface-muted transition shrink-0 cursor-pointer"
+            title="Theme & Button Color Builder"
+            aria-label="Theme & Button Color Builder"
+          >
+            <Palette size={17} />
+          </button>
+        )}
 
         {/* Fullscreen Toggle Button - hidden on small mobile to preserve space, visible on sm+ */}
         <div className="hidden sm:inline-flex">
@@ -655,7 +726,7 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
                 }}
                 className="w-full mt-2 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-danger hover:bg-rose-500/10 transition"
               >
-                <LogOut size={14} />
+                <LogOutIcon size={14} />
                 <span>Log out</span>
               </button>
             </div>

@@ -134,7 +134,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
   // GET /conversations - Admin only
   app.get(
     "/conversations",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireStaffOrAdmin] },
     async (request) => {
       const parsed = conversationsQuerySchema.safeParse(request.query);
       if (!parsed.success) {
@@ -148,6 +148,15 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
       const ordersCountExpr = sql<number>`(select count(*)::int from ${orders} where ${orders.customerId} = ${conversations.customerId} and ${orders.businessId} = ${businessId} and ${orders.isDeleted} = false and ${orders.status} <> 'cancelled')`;
 
       const conditions = [eq(conversations.businessId, businessId)];
+      if (request.user.role === "employee") {
+        conditions.push(eq(conversations.state, "escalated"));
+        conditions.push(
+          or(
+            eq(customers.assignedToUserId, request.user.sub),
+            sql`exists (select 1 from ${escalations} where ${escalations.conversationId} = ${conversations.id} and ${escalations.resolvedAt} is null and (${escalations.assignedToUserId} = ${request.user.sub} or ${escalations.assignedToUserId} is null))`,
+          )!,
+        );
+      }
       if (state) conditions.push(eq(conversations.state, state));
       if (tag) conditions.push(eq(conversations.tag, tag));
       if (channel) conditions.push(eq(channels.type, channel));
@@ -251,15 +260,15 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
       const enrichedConversations = items.map((item) => {
         const ordersCount = Number((item as any).ordersCount ?? 0);
         const contactType = item.customer.contactTypeOverride === "customer" || ordersCount > 0 ? ("customer" as const) : ("lead" as const);
-        const isEnded = item.conversation.state === "paused" || item.conversation.tag === "order_confirmed";
+        const isEnded = item.conversation.state === "paused" || item.conversation.tag === "offer_sent";
         const needsFollowUp =
           item.conversation.tag === "follow_up" ||
           (!isEnded &&
             (ordersCount === 0 ||
               item.lastMessage?.senderType === "customer" ||
-              item.conversation.tag === "new_lead" ||
-              item.conversation.tag === "custom_order" ||
-              item.conversation.tag === "payment_pending"));
+              item.conversation.tag === "new_enquiry" ||
+              item.conversation.tag === "screening" ||
+              item.conversation.tag === "interview_scheduled"));
 
         const fallbackSnippet = item.lastMessage?.content
           ? `${item.customer.name || "Lead"}: "${item.lastMessage.content.slice(0, 120)}"`
@@ -344,7 +353,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
 
       const openEscalationRow = openEscalations[0];
 
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         const canAccess =
           openEscalationRow &&
           (openEscalationRow.escalation.assignedToUserId === request.user.sub ||
@@ -363,7 +372,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
 
       // Admins see the AI decision behind each customer message. Staff never do.
       let threadMessages: ThreadMessage[] = convMessages;
-      if (request.user.role === "admin") {
+      if (request.user.role !== "employee") {
         const decisions = await db
           .select()
           .from(aiDecisions)
@@ -480,7 +489,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
         throw new AppError(404, "Conversation not found", "NOT_FOUND");
       }
 
-      if (request.user.role === "staff") {
+      if (request.user.role === "employee") {
         const canAccess = await staffCanAccessConversation(
           businessId,
           request.user.sub,

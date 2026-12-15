@@ -348,26 +348,57 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
   // 4. Call AI pipeline (rules are applied inside)
   // If the triggering message is a product button click, pass the slug so the AI
   // focuses its reply on that specific product rather than guessing from the text.
-  const latestMeta = latestInbound.metadata as Record<string, unknown> | null;
-  const focusedProductSlug =
-    latestMeta?.kind === "product_enquiry" && typeof latestMeta.slug === "string"
-      ? latestMeta.slug
-      : undefined;
-
-  logger.info({ conversationId, batchSize: batch.length, focusedProductSlug }, "Running AI pipeline on message batch");
   const decision = await processAiDecision({
     businessId,
     incomingText: rawText,
     history: history.map((m) => ({ senderType: m.senderType, content: m.content })),
     customerName: customer?.name ?? null,
     customerHandle: customer?.handleOrPhone ?? null,
-    ...(focusedProductSlug ? { focusedProductSlug } : {}),
   });
 
   // Re-check the pause switch: it may have been flipped during the LLM call.
   if (await isAutomationPaused(businessId)) {
     logger.info({ conversationId }, "Automation paused during AI call; not sending or escalating");
     return null;
+  }
+
+  // 4a. Persist extracted candidate profile & any uploaded resume URL back to customers
+  if (customer) {
+    const cp = decision.candidate_profile;
+    const batchMediaUrls = batch.flatMap((m) =>
+      Array.isArray(m.mediaUrls) ? m.mediaUrls.filter((u): u is string => typeof u === "string" && u.length > 0) : [],
+    );
+    const pdfOrDocUrl = batchMediaUrls.find((u) => /\.pdf(\?|$)/i.test(u)) ?? batchMediaUrls[0];
+
+    const customerPatch: Record<string, unknown> = {};
+    if (cp?.experience_years !== undefined && cp.experience_years !== null) {
+      customerPatch.experienceYears = cp.experience_years;
+    }
+    if (cp?.experience_level) customerPatch.experienceLevel = cp.experience_level;
+    if (cp?.skills && cp.skills.length > 0) {
+      const existingSkills = Array.isArray(customer.skills) ? customer.skills : [];
+      customerPatch.skills = Array.from(new Set([...existingSkills, ...cp.skills]));
+    }
+    if (cp?.lead_category) customerPatch.leadCategory = cp.lead_category;
+    if (cp?.fit_score !== undefined && cp.fit_score !== null) customerPatch.fitScore = cp.fit_score;
+    if (cp?.suggested_lead_stage) customerPatch.leadStage = cp.suggested_lead_stage;
+    if (cp?.preferred_roles || cp?.preferred_shift || cp?.preferred_locations || cp?.expected_ctc) {
+      const existingPrefs = (customer.jobPreferences ?? {}) as Record<string, unknown>;
+      customerPatch.jobPreferences = {
+        ...existingPrefs,
+        ...(cp.preferred_roles?.length ? { roles: cp.preferred_roles } : {}),
+        ...(cp.preferred_shift ? { shift: cp.preferred_shift } : {}),
+        ...(cp.preferred_locations?.length ? { locations: cp.preferred_locations } : {}),
+        ...(cp.expected_ctc ? { expectedCtc: cp.expected_ctc } : {}),
+      };
+    }
+    if (pdfOrDocUrl && (decision.intent === "resume_submit" || /\.pdf(\?|$)/i.test(pdfOrDocUrl))) {
+      customerPatch.resumeUrl = pdfOrDocUrl;
+    }
+
+    if (Object.keys(customerPatch).length > 0) {
+      await db.update(customers).set(customerPatch).where(eq(customers.id, customer.id));
+    }
   }
 
   // 5. Escalate
@@ -384,100 +415,6 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
       latestInboundMessageId: latestInbound.id,
     });
     return escalated ? decision : null;
-  }
-
-  // 6. Fetch interactive products if AI decided to share catalogue
-  let interactiveProducts: Array<{
-    id: string;
-    slug: string;
-    name: string;
-    price: string;
-    imageUrl?: string | undefined;
-    images?: string[] | undefined;
-    leadTime: number;
-    description?: string | undefined;
-    customizable?: boolean | undefined;
-    customOptions?: string[] | undefined;
-  }> = [];
-
-  if (decision.send_catalogue) {
-    let matchedProducts: Array<typeof products.$inferSelect> = [];
-    const slugs = Array.isArray(decision.catalogue_product_slugs)
-      ? decision.catalogue_product_slugs.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-      : [];
-
-    if (slugs.length > 0) {
-      matchedProducts = await db
-        .select()
-        .from(products)
-        .where(
-          and(
-            eq(products.businessId, businessId),
-            eq(products.isActive, true),
-            inArray(products.slug, slugs),
-          ),
-        );
-    }
-
-    if (matchedProducts.length === 0) {
-      matchedProducts = await db
-        .select()
-        .from(products)
-        .where(and(eq(products.businessId, businessId), eq(products.isActive, true)))
-        .orderBy(asc(products.sortOrder), asc(products.name))
-        .limit(5);
-    }
-
-    interactiveProducts = matchedProducts.map((p) => {
-      const sizes = Array.isArray(p.sizes) ? p.sizes : [];
-      const prices = sizes
-        .map((s: any) => (typeof s?.price === "number" ? s.price : null))
-        .filter((price): price is number => price !== null);
-      const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
-      const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
-      const priceStr =
-        prices.length === 0
-          ? "Price on request"
-          : prices.length > 1 && minPrice !== maxPrice
-            ? `₹${minPrice.toLocaleString("en-IN")} – ₹${maxPrice.toLocaleString("en-IN")}`
-            : `₹${minPrice.toLocaleString("en-IN")}`;
-
-      const images = Array.isArray(p.images) ? p.images : [];
-      const validImages = images.filter((img): img is string => typeof img === "string" && img.trim().length > 0);
-      const firstImg = typeof validImages[0] === "string" ? validImages[0] : undefined;
-
-      return {
-        id: p.id,
-        slug: p.slug,
-        name: p.name,
-        price: priceStr,
-        imageUrl: firstImg,
-        images: validImages,
-        leadTime: p.leadTimeDays,
-        description: p.description ?? undefined,
-        customizable: p.customizable,
-        customOptions: p.customOptions ?? [],
-      };
-    });
-  }
-
-  // 6b. If this is a product enquiry, fetch additional gallery images (images.slice(1))
-  let additionalMediaUrls: string[] = [];
-  const enquirySlug =
-    focusedProductSlug ||
-    (latestMeta?.kind === "product_enquiry" && typeof latestMeta.slug === "string" ? latestMeta.slug : undefined);
-
-  if (enquirySlug) {
-    const [enquiredProd] = await db
-      .select({ images: products.images })
-      .from(products)
-      .where(and(eq(products.businessId, businessId), eq(products.slug, enquirySlug)));
-
-    if (enquiredProd && Array.isArray(enquiredProd.images) && enquiredProd.images.length > 1) {
-      additionalMediaUrls = enquiredProd.images
-        .slice(1)
-        .filter((img): img is string => typeof img === "string" && img.trim().length > 0);
-    }
   }
 
   // 7. Auto-reply. Atomically confirm the conversation is still ai_active
@@ -500,14 +437,6 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
 
     if (!claimed) return null;
 
-    const msgMetadata: Record<string, unknown> = interactiveProducts.length > 0
-      ? {
-          kind: "catalogue_share",
-          productIds: interactiveProducts.map((p) => p.id),
-          products: interactiveProducts,
-        }
-      : {};
-
     const [outboundMsg] = await tx
       .insert(messages)
       .values({
@@ -517,8 +446,8 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
         senderType: "ai",
         senderId: null,
         content: decision.reply,
-        mediaUrls: additionalMediaUrls,
-        metadata: msgMetadata,
+        mediaUrls: [],
+        metadata: {},
         deliveryStatus: "queued",
       })
       .returning();
@@ -560,17 +489,8 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
       channelType: channel.type,
       recipient: customer.handleOrPhone,
       text: decision.reply,
-      mediaUrls: additionalMediaUrls.length > 0 ? additionalMediaUrls : undefined,
       businessId,
       conversationId,
-      ...(interactiveProducts.length > 0
-        ? {
-            interactive: {
-              type: interactiveProducts.length === 1 ? "catalogue_card" : "catalogue_list",
-              products: interactiveProducts,
-            },
-          }
-        : {}),
     });
     metaMessageId = result?.metaMessageId ?? null;
   } catch (err) {
@@ -608,14 +528,13 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
   await db.insert(auditLog).values({
     businessId,
     actorType: "ai",
-    action: interactiveProducts.length > 0 ? "catalogue_shared" : "auto_reply_sent",
+    action: "auto_reply_sent",
     conversationId,
     details: {
       intent: decision.intent,
       messageId: committed.outboundMsg?.id,
       batchSize: batch.length,
       replyPreview: decision.reply.slice(0, 100),
-      ...(interactiveProducts.length > 0 ? { catalogueProductCount: interactiveProducts.length } : {}),
     },
   });
   emitConversationUpdated(businessId, { conversationId, state: "ai_active", tag: committed.tag });

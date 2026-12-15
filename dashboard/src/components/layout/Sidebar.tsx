@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { useMemo, useState, type ComponentType } from "react";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -16,11 +16,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   LogOut,
+  CheckSquare,
+  Clock,
+  BarChart2,
 } from "lucide-react";
 import { InstagramIcon } from "../shared/InstagramIcon.tsx";
-import { SabaLogo } from "../shared/SabaLogo.tsx";
+import { KnowvyaLogo } from "../shared/SabaLogo.tsx";
 import { useAuth } from "../../context/AuthContext.tsx";
+import { canAccessRoute } from "../../guards/permissions.ts";
 import { useEscalations } from "../../hooks/useEscalations.ts";
+import { humanize } from "../../lib/format.ts";
 import { Avatar } from "../shared/Avatar.tsx";
 
 interface NavItem {
@@ -36,21 +41,25 @@ interface NavGroup {
   items: NavItem[];
 }
 
+const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
+
 const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     name: "Overview",
     items: [
+      { to: "/super-admin", label: "Executive", icon: BarChart2 },
       { to: "/analytics", label: "Analytics", icon: LayoutDashboard },
       { to: "/inbox", label: "Inbox", icon: Inbox },
       { to: "/escalations", label: "Escalations", icon: AlertOctagon, badgeKey: "escalations" },
     ],
   },
   {
-    name: "Commerce",
+    name: "Pipeline",
     items: [
-      { to: "/orders", label: "Orders", icon: ShoppingBag },
-      { to: "/customers", label: "Customers", icon: Users },
-      { to: "/catalogue", label: "Catalogue", icon: Layers },
+      ...(ECOMMERCE_ENABLED ? [{ to: "/orders", label: "Orders", icon: ShoppingBag }] : []),
+      { to: "/customers", label: "Leads", icon: Users },
+      { to: "/tasks", label: "Tasks & KPIs", icon: CheckSquare },
+      ...(ECOMMERCE_ENABLED ? [{ to: "/catalogue", label: "Catalogue", icon: Layers }] : []),
     ],
   },
   {
@@ -62,8 +71,9 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    name: "Manage",
+    name: "HR & Manage",
     items: [
+      { to: "/hr", label: "HR Portal", icon: Clock },
       { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
       { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
       { to: "/users", label: "Users", icon: UserCheck },
@@ -76,12 +86,30 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
   {
     name: "Workspace",
     items: [
+      { to: "/inbox", label: "My Inbox", icon: Inbox },
+      { to: "/tasks", label: "My Tasks", icon: CheckSquare },
+      { to: "/hr", label: "Attendance", icon: Clock },
       { to: "/escalations", label: "Escalations Queue", icon: AlertOctagon, badgeKey: "escalations" },
     ],
   },
 ];
 
-const SIDEBAR_COLLAPSED_KEY = "saba_sidebar_collapsed";
+const SIDEBAR_COLLAPSED_KEY = "knowvya_sidebar_collapsed";
+const LEGACY_SIDEBAR_COLLAPSED_KEY = "saba_sidebar_collapsed";
+
+function readSidebarCollapsedDefault(): boolean {
+  if (typeof window === "undefined") return false;
+  const isTablet = window.innerWidth < 1024;
+  const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+  if (saved !== null) return saved === "true";
+  const legacy = localStorage.getItem(LEGACY_SIDEBAR_COLLAPSED_KEY);
+  if (legacy !== null) {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, legacy);
+    localStorage.removeItem(LEGACY_SIDEBAR_COLLAPSED_KEY);
+    return legacy === "true";
+  }
+  return isTablet;
+}
 
 export function Sidebar() {
   const { user, role, isAdmin, logout } = useAuth();
@@ -89,15 +117,7 @@ export function Sidebar() {
   const escalations = useEscalations();
   const openEscalations = escalations.data?.length ?? 0;
 
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const isTablet = window.innerWidth < 1024;
-      const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-      if (saved !== null) return saved === "true";
-      return isTablet;
-    }
-    return false;
-  });
+  const [collapsed, setCollapsed] = useState<boolean>(readSidebarCollapsedDefault);
 
   function toggleCollapsed() {
     setCollapsed((prev) => {
@@ -107,7 +127,15 @@ export function Sidebar() {
     });
   }
 
-  const groups = isAdmin ? ADMIN_NAV_GROUPS : STAFF_NAV_GROUPS;
+  const groups = useMemo(() => {
+    const base = isAdmin ? ADMIN_NAV_GROUPS : STAFF_NAV_GROUPS;
+    return base
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((item) => canAccessRoute(role, item.to)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [isAdmin, role]);
 
   return (
     <aside
@@ -125,12 +153,12 @@ export function Sidebar() {
           <>
             <div className="flex items-center gap-2.5 min-w-0">
               {/* Saba 4-Tile Logo Mark */}
-              <SabaLogo className="w-7 h-7 rounded-sm" />
+              <KnowvyaLogo className="w-7 h-7 rounded-sm" />
               <div className="flex flex-col min-w-0">
                 <span className="font-display font-bold text-sm tracking-tight text-text truncate">
-                  Saba Art
+                  Knowvya
                 </span>
-                <span className="text-[10px] text-text-muted truncate">Coimbatore</span>
+                <span className="text-[10px] text-text-muted truncate">Recruitment CRM</span>
               </div>
             </div>
 
@@ -154,7 +182,7 @@ export function Sidebar() {
             aria-label="Expand sidebar"
           >
             {/* Saba 4-Tile Logo Mark */}
-            <SabaLogo className="w-7 h-7 rounded-sm group-hover:scale-105 transition-transform" />
+            <KnowvyaLogo className="w-7 h-7 rounded-sm group-hover:scale-105 transition-transform" />
 
             {/* Expand indicator icon overlay badge */}
             <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-surface border border-border flex items-center justify-center text-text-muted group-hover:text-primary transition-colors shadow-2xs">
@@ -251,8 +279,8 @@ export function Sidebar() {
                 <span className="text-xs font-semibold text-text truncate">
                   {user?.name}
                 </span>
-                <span className="text-[10px] text-text-muted capitalize">
-                  {role}
+                <span className="text-[10px] text-text-muted">
+                  {role ? humanize(role) : ""}
                 </span>
               </div>
             </div>

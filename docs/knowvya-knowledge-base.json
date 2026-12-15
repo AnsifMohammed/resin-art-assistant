@@ -1,0 +1,92 @@
+{
+  "business_name": "Knowvya",
+  "tagline": "Recruitment & Talent Advisory",
+  "location": "Coimbatore & Remote India",
+  "working_hours": "Monday to Saturday, 9:30 AM – 6:30 PM IST",
+  "job_openings": [
+    {
+      "id": "fullstack-dev",
+      "title": "Full Stack Developer (React / Node.js)",
+      "category": "IT / Tech",
+      "experience_required": "1–4 years",
+      "skills": ["React", "TypeScript", "Node.js", "PostgreSQL"],
+      "locations": ["Coimbatore", "Bengaluru", "Remote"],
+      "shift": "Day",
+      "ctc_range": "₹4.5 LPA – ₹10 LPA",
+      "openings": 4
+    },
+    {
+      "id": "inside-sales",
+      "title": "Inside Sales Executive",
+      "category": "Sales & BPO",
+      "experience_required": "0–3 years (Freshers welcome)",
+      "skills": ["Communication", "CRM", "Hindi/English/Tamil"],
+      "locations": ["Coimbatore", "Chennai"],
+      "shift": "Day",
+      "ctc_range": "₹2.4 LPA – ₹4.2 LPA + Incentives",
+      "openings": 8
+    },
+    {
+      "id": "hr-recruiter",
+      "title": "Talent Acquisition Specialist",
+      "category": "Operations",
+      "experience_required": "1–3 years",
+      "skills": ["Sourcing", "Naukri/LinkedIn", "Candidate Screening"],
+      "locations": ["Coimbatore", "Hybrid"],
+      "shift": "Day",
+      "ctc_range": "₹3.0 LPA – ₹5.5 LPA",
+      "openings": 3
+    },
+    {
+      "id": "customer-support",
+      "title": "Customer Support Associate (Voice / Chat)",
+      "category": "Sales & BPO",
+      "experience_required": "0–2 years",
+      "skills": ["English Fluency", "Ticketing", "Typing"],
+      "locations": ["Coimbatore", "Remote"],
+      "shift": "Rotational",
+      "ctc_range": "₹2.2 LPA – ₹3.6 LPA",
+      "openings": 10
+    }
+  ],
+  "services": [
+    "Permanent IT & Non-IT Staffing",
+    "Campus & Fresher Hiring Drives",
+    "Executive Search & Leadership Hiring",
+    "Contract-to-Hire Solutions"
+  ],
+  "policies": {
+    "screening": "All candidates undergo an initial WhatsApp screening followed by an HR phone screen and client technical/final interview.",
+    "candidate_fee": "Knowvya never charges candidates any registration or placement fee.",
+    "resume_format": "Please share your updated CV/Resume in PDF or DOCX format directly in this chat.",
+    "interview_mode": "First-round interviews are conducted via Google Meet or phone; final rounds may be online or in-office depending on the client."
+  },
+  "faqs": [
+    {
+      "q": "Do you charge any fee from candidates?",
+      "a": "No, Knowvya is 100% free for job seekers. We never charge any registration or placement fee."
+    },
+    {
+      "q": "Are freshers eligible?",
+      "a": "Yes! We have dedicated openings for freshers in Inside Sales, Customer Support, and Trainee Tech roles."
+    },
+    {
+      "q": "How do I apply?",
+      "a": "Simply share your preferred role, years of experience, city, and your CV (PDF) right here on WhatsApp."
+    }
+  ],
+  "tone_examples": [
+    {
+      "customer": "Hi I am looking for a job",
+      "reply": "Hi! 😊 Glad you reached out to Knowvya. Which role are you looking for, and how many years of experience do you have?"
+    },
+    {
+      "customer": "I have 2 years experience in React and Node",
+      "reply": "Nice! We have Full Stack Developer openings in Coimbatore, Bengaluru, and Remote. What is your expected CTC and notice period? Feel free to share your CV (PDF) here too."
+    },
+    {
+      "customer": "Is there any fee for applying?",
+      "reply": "Not at all — Knowvya never charges candidates any registration or placement fee. Just share your details and CV!"
+    }
+  ]
+}

@@ -4,8 +4,8 @@ import dayjs from "dayjs";
 import {
   Download,
   Calendar,
-  TrendingUp,
-  Package,
+  UserPlus,
+  Briefcase,
   Bot,
   Clock,
   AlertTriangle,
@@ -26,13 +26,7 @@ import { escalationReasonLabel } from "../lib/escalationReasons.ts";
 import type { AnalyticsTrend } from "../types/index.ts";
 
 import { AttentionStrip, type AttentionData } from "../components/analytics/AttentionStrip.tsx";
-import {
-  MainChartCard,
-  type DailyRevenueItem,
-  type DailyMessageItem,
-} from "../components/analytics/MainChartCard.tsx";
-import { ChannelsCard } from "../components/analytics/ChannelsCard.tsx";
-import { TopProductsCard } from "../components/analytics/TopProductsCard.tsx";
+import { MainChartCard, type DailyMessageItem } from "../components/analytics/MainChartCard.tsx";
 import { AiHealthCard, type EscalationReasonStat } from "../components/analytics/AiHealthCard.tsx";
 import { RecentActivityCard } from "../components/analytics/RecentActivityCard.tsx";
 import { AnalyticsSkeleton } from "../components/analytics/AnalyticsSkeleton.tsx";
@@ -174,10 +168,6 @@ export default function Analytics() {
   }).format(new Date());
 
   // ─── Main chart series (zero-filled by the API for every day in range) ─────
-  const revenueDailyData: DailyRevenueItem[] = useMemo(
-    () => (data?.revenue?.daily ?? []).map((d) => ({ ...d, date: axisDate(d.date) })),
-    [data?.revenue?.daily]
-  );
   const messagesDailyData: DailyMessageItem[] = useMemo(
     () =>
       (data?.messagesDaily ?? []).map((d) => ({
@@ -205,19 +195,22 @@ export default function Analytics() {
   const attentionData: AttentionData = {
     openEscalations: openEscalationsCount,
     windowsClosingSoon: data?.attention?.windowsClosingSoon ?? null,
-    pendingOrders: data?.attention?.pendingOrders ?? data?.orders?.pending ?? null,
-    unpaidBalance: data?.attention?.unpaidBalance ?? null,
   };
 
   // ─── KPI values: zero stays 0; missing → "—" with no trend chip ────────────
-  const revenueValue = data?.revenue ? data.revenue.total : null;
-  const ordersValue = data?.orders ? (data.orders.total ?? data.orders.confirmed) : null;
+  const newLeadsValue = data?.leads?.newInPeriod ?? null;
+  const placedValue = data?.leads?.placed ?? null;
+  const leadPipeline = useMemo(() => data?.leadPipeline ?? [], [data?.leadPipeline]);
+  const workforce = data?.workforce ?? null;
+  const taskSummary = data?.taskSummary ?? null;
   const messagesTotal = data?.messages ? data.messages.total : null;
   const uniquePeople = data?.messages?.uniquePeople ?? data?.uniquePeople ?? (data?.byPerson ? data.byPerson.length : null);
   const peopleMessagedValue = data?.peopleSummary?.messaged ?? uniquePeople;
   const peopleRepliedValue = data?.peopleSummary?.replied ?? null;
   const leadsMessagedCount = data?.peopleSummary?.leads ?? (data?.byPerson ? data.byPerson.filter((p) => p.contactType === "lead").length : 0);
-  const customersMessagedCount = data?.peopleSummary?.customers ?? (data?.byPerson ? data.byPerson.filter((p) => p.contactType === "customer").length : 0);
+  const customersMessagedCount =
+    data?.peopleSummary?.customers ??
+    (data?.byPerson ? data.byPerson.filter((p) => p.contactType === "customer" || p.contactType === "placed").length : 0);
   const perPersonRaw = data?.messages?.perPerson ?? data?.messagesPerPerson ?? null;
 
   // Messages per person calculation (kept for CSV export):
@@ -230,7 +223,7 @@ export default function Analytics() {
 
   const messagesTooltipText =
     peopleMessagedValue !== null
-      ? `${peopleMessagedValue} people messaged · ${peopleRepliedValue ?? 0} got a reply (${leadsMessagedCount} leads · ${customersMessagedCount} customers)`
+      ? `${peopleMessagedValue} people messaged · ${peopleRepliedValue ?? 0} got a reply (${leadsMessagedCount} leads · ${customersMessagedCount} placed)`
       : undefined;
 
   const byPersonList = useMemo(() => {
@@ -257,8 +250,7 @@ export default function Analytics() {
       : null;
 
   const trends = data?.trends;
-  const revenueTrend = revenueValue === null ? undefined : trendChip(trends?.revenue, trendLabel);
-  const ordersTrend = ordersValue === null ? undefined : trendChip(trends?.orders, trendLabel);
+  const leadsTrend = newLeadsValue === null ? undefined : trendChip(trends?.leads, trendLabel);
   const messagesTrend = messagesTotal === null ? undefined : trendChip(trends?.messages, trendLabel);
   const autoReplyTrend = autoReplyRateValue === null ? undefined : trendChip(trends?.autoReplyRate, trendLabel);
   const avgResolveTrend =
@@ -270,7 +262,7 @@ export default function Analytics() {
       ? null
       : `${aiTrendPct > 0 ? "↑" : "↓"}${Math.round(Math.abs(aiTrendPct))}% vs ${trendShort}`;
 
-  // ─── Channels card ─────────────────────────────────────────────────────────
+  // ─── Channel message counts (CSV export) ───────────────────────────────────
   const channelsWhatsapp = data?.channels?.whatsapp ?? null;
   const channelsInstagram = data?.channels?.instagram ?? null;
 
@@ -289,9 +281,6 @@ export default function Analytics() {
     }));
   }, [data?.byReason]);
 
-  // ─── Top products (every product sold in range; real list only) ───────────
-  const topProductsList = useMemo(() => data?.topProducts ?? [], [data?.topProducts]);
-
   // ─── Export Handler (CSV of the real values on screen; blank = not available) ──
   const handleExport = () => {
     const filename = `analytics_${dayjs(range.from).format("YYYY-MM-DD")}_to_${dayjs(range.to).format("YYYY-MM-DD")}.csv`;
@@ -302,8 +291,8 @@ export default function Analytics() {
       ["Channel Filter", activeChannel.toUpperCase()],
       [],
       ["Key Metrics", "Value"],
-      ["Revenue (₹)", cell(revenueValue)],
-      ["Orders Confirmed", cell(ordersValue)],
+      ["New Leads", cell(newLeadsValue)],
+      ["Placed", cell(placedValue)],
       ["Messages Total", cell(messagesTotal)],
       ["Messages per Person", cell(messagesPerPersonValue)],
       ["Active People", cell(uniquePeople)],
@@ -311,13 +300,9 @@ export default function Analytics() {
       ["Avg Resolve Time", cell(avgResolveText)],
       ["Open Escalations", cell(openEscalationsCount)],
       [],
-      ["Channel Breakdown", "Messages", "Revenue (₹)", "Orders"],
-      ...(channelsWhatsapp
-        ? [["WhatsApp", channelsWhatsapp.messages, channelsWhatsapp.revenue, channelsWhatsapp.orders]]
-        : []),
-      ...(channelsInstagram
-        ? [["Instagram", channelsInstagram.messages, channelsInstagram.revenue, channelsInstagram.orders]]
-        : []),
+      ["Channel Breakdown", "Messages"],
+      ...(channelsWhatsapp ? [["WhatsApp", channelsWhatsapp.messages]] : []),
+      ...(channelsInstagram ? [["Instagram", channelsInstagram.messages]] : []),
       [],
       ["AI Performance", "Count"],
       ["Auto-Replies", cell(autoRepliesCount)],
@@ -326,11 +311,28 @@ export default function Analytics() {
       ["Escalation Reasons", "Count", "Share %"],
       ...escalationReasonsList.map((r) => [r.reason, r.count, `${r.percentage}%`]),
       [],
-      ["Top Products", "Units Sold", "Revenue (₹)"],
-      ...topProductsList.map((p) => [p.name, p.units, p.revenue]),
+      ["Lead Pipeline", "Stage", "Count"],
+      ...leadPipeline.map((l) => ["", l.stage, l.count]),
       [],
-      ["Daily Revenue", "Revenue (₹)", "Orders"],
-      ...(data?.revenue?.daily ?? []).map((d) => [d.date, d.revenue, d.orders]),
+      ["Workforce", "Status", "Count"],
+      ...(workforce
+        ? [
+            ["", "Total Active", workforce.totalActive],
+            ["", "Checked In", workforce.checkedIn],
+            ["", "Checked Out", workforce.checkedOut],
+            ["", "Absent", workforce.absent],
+          ]
+        : []),
+      [],
+      ["Tasks", "Metric", "Value"],
+      ...(taskSummary
+        ? [
+            ["", "Total", taskSummary.total],
+            ["", "Completed", taskSummary.completed],
+            ["", "Overdue", taskSummary.overdue],
+            ["", "Completion Rate", `${taskSummary.completionRate}%`],
+          ]
+        : []),
       [],
       ["Daily Messages", "Inbound", "Outbound"],
       ...(data?.messagesDaily ?? []).map((d) => [d.date, d.inbound, d.outbound]),
@@ -488,22 +490,18 @@ export default function Analytics() {
       {/* ─── Row 1: KPI Row (6 StatCards, h-[104px], gap-4) ──────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 shrink-0">
         <StatCard
-          label="Revenue"
-          value={revenueValue ?? DASH}
-          prefix={revenueValue === null ? undefined : "₹"}
-          trend={revenueTrend}
-          color="amber"
-          icon={<TrendingUp className="w-3.5 h-3.5" />}
+          label="New Leads"
+          value={newLeadsValue ?? DASH}
+          trend={leadsTrend}
+          color="blue"
+          icon={<UserPlus className="w-3.5 h-3.5" />}
         />
 
         <StatCard
-          label="Orders"
-          value={ordersValue ?? DASH}
-          trend={ordersTrend}
-          tooltip={data?.orders?.confirmed !== undefined ? `${data.orders.confirmed} confirmed` : undefined}
-          color="blue"
-          icon={<Package className="w-3.5 h-3.5" />}
-          onClick={() => navigate("/orders")}
+          label="Placed"
+          value={placedValue ?? DASH}
+          color="emerald"
+          icon={<Briefcase className="w-3.5 h-3.5" />}
         />
 
         <StatCard
@@ -544,11 +542,11 @@ export default function Analytics() {
         />
       </div>
 
-      {/* ─── Row 2: 3 Equal Cards (Chart · Channels · AI Health) ──────────── */}
+      {/* ─── Row 2: 3 Equal Cards (Chart · Lead Pipeline · AI Health) ──────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col min-h-[300px] md:col-span-2 lg:col-span-1 [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
           <MainChartCard
-            revenueData={revenueDailyData}
+            revenueData={[]}
             messagesData={messagesDailyData}
             uniquePeople={uniquePeople}
             peopleMessaged={peopleMessagedValue}
@@ -558,7 +556,40 @@ export default function Analytics() {
         </div>
 
         <div className="min-w-0 flex flex-col [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <ChannelsCard whatsapp={channelsWhatsapp} instagram={channelsInstagram} />
+          <div className="rounded-2xl border border-border bg-surface p-4 flex flex-col flex-1 min-h-0">
+            <h3 className="text-13 font-bold font-outfit text-text mb-3">Lead Pipeline</h3>
+            <div className="space-y-2.5 flex-1 min-h-0 overflow-y-auto">
+              {leadPipeline.map((item) => {
+                const maxCount = Math.max(...leadPipeline.map((f) => f.count), 1);
+                const pct = Math.round((item.count / maxCount) * 100);
+                const stageColors: Record<string, string> = {
+                  new: "bg-sky-500",
+                  screened: "bg-violet-500",
+                  shortlisted: "bg-amber-500",
+                  interview: "bg-blue-500",
+                  placed: "bg-emerald-500",
+                  rejected: "bg-red-400",
+                };
+                return (
+                  <div key={item.stage} className="space-y-1">
+                    <div className="flex items-center justify-between text-12">
+                      <span className="font-medium capitalize text-text">{item.stage}</span>
+                      <span className="font-bold font-outfit text-text tabular-nums">{item.count}</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${stageColors[item.stage] ?? "bg-primary"}`}
+                        style={{ width: `${Math.max(item.count > 0 ? 6 : 0, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+              {leadPipeline.length === 0 && (
+                <p className="text-12 text-text-muted text-center py-4">No lead data yet</p>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="min-w-0 flex flex-col [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
@@ -576,10 +607,59 @@ export default function Analytics() {
         </div>
       </div>
 
-      {/* ─── Row 3: 2 Cards (64% Top Products, 36% Recent Activity) ─────────── */}
+      {/* ─── Row 3: 2 Cards (64% Workforce & Tasks, 36% Recent Activity) ─────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col h-[400px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <TopProductsCard products={topProductsList} />
+          <div className="rounded-2xl border border-border bg-surface p-4 flex flex-col flex-1 min-h-0 overflow-y-auto">
+            <h3 className="text-13 font-bold font-outfit text-text mb-3">Workforce &amp; Tasks</h3>
+
+            {/* Workforce Status */}
+            {workforce && (
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                <div className="text-center p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                  <p className="text-20 font-bold font-outfit text-emerald-600 dark:text-emerald-400">{workforce.checkedIn}</p>
+                  <p className="text-11 text-text-muted font-medium">Checked In</p>
+                </div>
+                <div className="text-center p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                  <p className="text-20 font-bold font-outfit text-amber-600 dark:text-amber-400">{workforce.checkedOut}</p>
+                  <p className="text-11 text-text-muted font-medium">Checked Out</p>
+                </div>
+                <div className="text-center p-3 rounded-xl bg-zinc-500/10 border border-zinc-500/20">
+                  <p className="text-20 font-bold font-outfit text-zinc-600 dark:text-zinc-400">{workforce.absent}</p>
+                  <p className="text-11 text-text-muted font-medium">Absent</p>
+                </div>
+              </div>
+            )}
+
+            {/* Task Summary */}
+            {taskSummary && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-12">
+                  <span className="text-text-muted">Total Tasks</span>
+                  <span className="font-bold text-text">{taskSummary.total}</span>
+                </div>
+                <div className="flex items-center justify-between text-12">
+                  <span className="text-text-muted">Completed</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{taskSummary.completed}</span>
+                </div>
+                <div className="flex items-center justify-between text-12">
+                  <span className="text-text-muted">Overdue</span>
+                  <span className="font-bold text-red-500">{taskSummary.overdue}</span>
+                </div>
+                <div className="mt-2 h-2 rounded-full bg-surface-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    style={{ width: `${taskSummary.completionRate}%` }}
+                  />
+                </div>
+                <p className="text-11 text-text-muted text-center">{taskSummary.completionRate}% completion rate</p>
+              </div>
+            )}
+
+            {!workforce && !taskSummary && (
+              <p className="text-12 text-text-muted text-center py-6">No workforce data available</p>
+            )}
+          </div>
         </div>
 
         <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
@@ -595,7 +675,7 @@ export default function Analytics() {
           setPersonSearch("");
         }}
         title="People Messaged"
-        description="Leads and customers who messaged in this period and whether they got a reply"
+        description="Leads and placed candidates who messaged in this period and whether they got a reply"
         className="sm:max-w-xl max-h-[85vh] bg-surface text-text border border-border"
       >
         <div className="flex flex-col gap-4 p-5 min-h-0 flex-1">
@@ -610,7 +690,7 @@ export default function Analytics() {
               <p className="text-16 font-bold font-outfit text-emerald-500">{peopleRepliedValue ?? DASH}</p>
             </div>
             <div className="text-center">
-              <span className="text-[10px] uppercase font-semibold tracking-wider text-text-muted">Leads / Customers</span>
+              <span className="text-[10px] uppercase font-semibold tracking-wider text-text-muted">Leads / Placed</span>
               <p className="text-14 font-bold font-outfit text-text">
                 {leadsMessagedCount} <span className="text-text-muted font-normal">/</span> {customersMessagedCount}
               </p>
@@ -651,12 +731,12 @@ export default function Analytics() {
                         <p className="text-12 font-semibold text-text truncate">{person.name}</p>
                         <span
                           className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${
-                            person.contactType === "customer"
+                            person.contactType === "customer" || person.contactType === "placed"
                               ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
                               : "bg-sky-500/15 text-sky-600 dark:text-sky-400"
                           }`}
                         >
-                          {person.contactType === "customer" ? "Customer" : "Lead"}
+                          {person.contactType === "customer" || person.contactType === "placed" ? "Placed" : "Lead"}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px] text-text-muted">

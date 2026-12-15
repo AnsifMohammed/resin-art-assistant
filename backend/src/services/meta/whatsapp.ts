@@ -278,7 +278,7 @@ export async function sendWhatsAppInteractiveList(
       type: "list",
       header: {
         type: "text",
-        text: (opts.headerText || "Our Resin Collection").slice(0, 60),
+        text: (opts.headerText || "Knowvya Open Roles").slice(0, 60),
       },
       body: {
         text: opts.bodyText.slice(0, 1024),

@@ -10,6 +10,7 @@ import { errorHandler, notFoundHandler } from "./lib/errors.ts";
 import { registerRoutes } from "./routes/index.ts";
 
 import { sql } from "./db/index.ts";
+import { closeHealthSql } from "./routes/health.ts";
 import { startWorkers, stopWorkers } from "./queue/worker.ts";
 import { startRealtimeBus, stopRealtimeBus } from "./realtime/bus.ts";
 
@@ -64,16 +65,23 @@ async function start() {
     process.exit(1);
   }
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     app.log.info(`${signal} received, shutting down`);
+    const forceTimer = setTimeout(() => process.exit(0), 7000);
+    forceTimer.unref();
     try {
       await app.close();
       await stopWorkers();
       await stopRealtimeBus();
+      await closeHealthSql();
       await sql.end({ timeout: 5 });
     } catch (err) {
       app.log.error({ err }, "Error during shutdown");
     }
+    clearTimeout(forceTimer);
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown("SIGINT"));

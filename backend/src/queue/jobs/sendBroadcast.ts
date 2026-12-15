@@ -13,6 +13,7 @@ import { isBroadcastableTemplate, missingBroadcastVariables } from "../../lib/br
 import { logger } from "../../lib/logger.ts";
 import { renderTemplate } from "../../lib/templates.ts";
 import { emitMessageNew } from "../../realtime/events.ts";
+import { type Segment } from "../../lib/segments.ts";
 import { listAudience } from "../../services/audience.ts";
 import { broadcastStats, emitBroadcastProgress, emptyStats } from "../../services/broadcastProgress.ts";
 import { sendMessage } from "../../services/send.ts";
@@ -78,7 +79,7 @@ async function snapshotRecipients(b: BroadcastRow): Promise<string | null> {
     .limit(1);
   if (existing) return null;
 
-  const audience = await listAudience({ businessId: b.businessId, segment: b.segment, filters: b.filters });
+  const audience = await listAudience({ businessId: b.businessId, segment: b.segment as Segment, filters: b.filters });
   if (audience.length === 0) return "empty_audience";
   if (audience.length > config.BROADCAST_MAX_RECIPIENTS) return "audience_too_large";
 

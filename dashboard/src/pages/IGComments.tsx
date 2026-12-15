@@ -6,6 +6,7 @@ import {
   Edit2,
   X,
   AlertTriangle,
+  RefreshCw,
   ArrowUp,
   ArrowDown,
   ExternalLink,
@@ -63,9 +64,10 @@ import type {
 } from "../types/index.ts";
 
 const CATEGORIES: { value: IgCommentCategory; label: string }[] = [
-  { value: "price", label: "Price" },
-  { value: "custom_order", label: "Custom Order" },
-  { value: "availability", label: "Availability" },
+  { value: "job_enquiry", label: "Job Enquiry" },
+  { value: "how_to_apply", label: "How to Apply" },
+  { value: "salary", label: "Salary" },
+  { value: "eligibility", label: "Eligibility" },
   { value: "compliment", label: "Compliment" },
   { value: "question", label: "Question" },
   { value: "complaint", label: "Complaint" },
@@ -74,9 +76,10 @@ const CATEGORIES: { value: IgCommentCategory; label: string }[] = [
 ];
 
 const CATEGORY_COLORS: Record<IgCommentCategory, string> = {
-  price: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
-  custom_order: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
-  availability: "bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20",
+  job_enquiry: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+  how_to_apply: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+  salary: "bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20",
+  eligibility: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
   compliment: "bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-500/20",
   question: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
   complaint: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
@@ -111,13 +114,15 @@ export default function IGCommentsPage() {
   const [page, setPage] = useState(1);
 
   // Queries
-  const { data: stats, isLoading: statsLoading } = useIgCommentStats();
-  const { data: settings, isLoading: settingsLoading } = useIgSettings();
+  const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useIgCommentStats();
+  const { data: settings, isLoading: settingsLoading, isError: settingsError, refetch: refetchSettings } = useIgSettings();
   const updateSettingsMutation = useUpdateIgSettings();
 
   const {
     data: commentsData,
     isLoading: commentsLoading,
+    isError: commentsError,
+    refetch: refetchComments,
     isPlaceholderData,
   } = useIgComments({
     action: actionFilter === "all" ? undefined : actionFilter,
@@ -129,7 +134,7 @@ export default function IGCommentsPage() {
     limit: 25,
   });
 
-  const { data: rules = [], isLoading: rulesLoading } = useIgRules();
+  const { data: rules = [], isLoading: rulesLoading, isError: rulesError, refetch: refetchRules } = useIgRules();
   const { data: mediaList = [] } = useIgMedia();
   const activeMedia = mediaList.find((m) => m.id === mediaFilter);
   const activeMediaLabel = activeMedia
@@ -213,8 +218,8 @@ export default function IGCommentsPage() {
 
   // Simulation Modal
   const [isSimulateModalOpen, setIsSimulateModalOpen] = useState(false);
-  const [simUsername, setSimUsername] = useState("priya_resin_fan");
-  const [simText, setSimText] = useState("How much is this ocean resin tray?");
+  const [simUsername, setSimUsername] = useState("rahul_jobseeker");
+  const [simText, setSimText] = useState("Is there any opening for freshers?");
   const [simMediaId, setSimMediaId] = useState("");
 
 
@@ -272,17 +277,17 @@ export default function IGCommentsPage() {
   const handleOpenAddRule = () => {
     setEditingRule(null);
     setFormName("");
-    setFormKeywords(["price", "cost", "how much", "rate"]);
-    setFormCategories(["price"]);
+    setFormKeywords(["vacancy", "opening", "hiring", "any jobs"]);
+    setFormCategories(["job_enquiry"]);
     setFormReplyMode("both");
-    setFormPublicText("Hi {customerHandle}! We sent you a DM with the pricing details 💕");
+    setFormPublicText("Hi {customerHandle}! We've sent you a DM with the job details 💼");
     setFormDmText(
-      "Hi {customerHandle}! Thanks for asking about {postTitle}. It is ₹1,250 handcrafted with premium epoxy resin. Would you like to place an order?",
+      "Hi {customerHandle}! Thanks for your interest in {postTitle}. Please share your name, experience and preferred role and our team will get back to you.",
     );
     setFormMediaScope("all");
     setFormMediaIds([]);
     setFormActive(true);
-    setTestCommentText("How much does this cost?");
+    setTestCommentText("Is there any opening for freshers?");
     setTestCommentMediaId("");
     setIsRuleSlideOverOpen(true);
   };
@@ -291,17 +296,17 @@ export default function IGCommentsPage() {
     setSelectedMediaId(null); // close post detail
     setEditingRule(null);
     setFormName("");
-    setFormKeywords(["price", "cost", "how much", "rate"]);
-    setFormCategories(["price"]);
+    setFormKeywords(["vacancy", "opening", "hiring", "any jobs"]);
+    setFormCategories(["job_enquiry"]);
     setFormReplyMode("both");
-    setFormPublicText("Hi {customerHandle}! We sent you a DM with the pricing details 💕");
+    setFormPublicText("Hi {customerHandle}! We've sent you a DM with the job details 💼");
     setFormDmText(
-      "Hi {customerHandle}! Thanks for asking about {postTitle}. Would you like to place an order?",
+      "Hi {customerHandle}! Thanks for your interest in {postTitle}. Please share your name, experience and preferred role and our team will get back to you.",
     );
     setFormMediaScope("specific");
     setFormMediaIds([mediaId]);
     setFormActive(true);
-    setTestCommentText("How much does this cost?");
+    setTestCommentText("Is there any opening for freshers?");
     setTestCommentMediaId(mediaId);
     setIsRuleSlideOverOpen(true);
   };
@@ -693,6 +698,29 @@ export default function IGCommentsPage() {
           </div>
         )}
       </div>
+
+      {/* ─── API Error Banner ──────────────────────────────────────────────── */}
+      {(settingsError || commentsError || statsError || rulesError) && (
+        <div className="p-4 rounded-xl border border-red-500/40 bg-red-500/10 flex items-center justify-between gap-3 text-red-600 dark:text-red-400">
+          <div className="flex items-center gap-2 text-13 font-medium">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>Couldn't load Instagram comments data. Please retry.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void refetchSettings();
+              void refetchStats();
+              void refetchComments();
+              void refetchRules();
+            }}
+            className="px-3 py-1.5 rounded-lg border border-red-500/40 hover:bg-red-500/10 text-12 font-bold cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* ─── TAB 1: COMMENTS LOG ───────────────────────────────────────────── */}
       {activeTab === "comments" && (
@@ -1421,7 +1449,7 @@ export default function IGCommentsPage() {
             <div className="rounded-xl border border-border bg-surface p-8">
               <EmptyState
                 title="No auto-reply rules created"
-                description="Create rules to automatically reply to price inquiries, availability questions, and compliments on your Instagram posts."
+                description="Create rules to automatically reply to job enquiries, salary questions, eligibility checks, and compliments on your Instagram posts."
                 action={{
                   label: "Create First Rule",
                   onClick: handleOpenAddRule,
@@ -1929,7 +1957,7 @@ export default function IGCommentsPage() {
             </label>
             <input
               type="text"
-              placeholder="e.g. Ocean Tray Price Inquiries"
+              placeholder="e.g. Salary Enquiries"
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1947,7 +1975,7 @@ export default function IGCommentsPage() {
             <ChipsInput
               values={formKeywords}
               onChange={setFormKeywords}
-              placeholder="e.g. price, cost, how much..."
+              placeholder="e.g. vacancy, opening, hiring..."
             />
           </div>
 
@@ -2105,7 +2133,7 @@ export default function IGCommentsPage() {
                 maxLength={300}
                 value={formPublicText}
                 onChange={(e) => setFormPublicText(e.target.value)}
-                placeholder="Hi {customerHandle}! We sent you a DM with details 💕"
+                placeholder="Hi {customerHandle}! We've sent you the job details 💼"
                 className="w-full p-2.5 rounded-xl border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
               />
               <div className="flex items-center gap-1.5 text-11">
@@ -2606,7 +2634,7 @@ export default function IGCommentsPage() {
                   type="text"
                   value={simUsername}
                   onChange={(e) => setSimUsername(e.target.value)}
-                  placeholder="e.g. art_lover_99"
+                  placeholder="e.g. job_seeker_99"
                   className="w-full p-2.5 rounded-xl border border-border bg-surface-muted text-13 text-text"
                 />
               </div>
@@ -2619,7 +2647,7 @@ export default function IGCommentsPage() {
                   rows={2}
                   value={simText}
                   onChange={(e) => setSimText(e.target.value)}
-                  placeholder="e.g. How much is this tray?"
+                  placeholder="e.g. Any openings for freshers?"
                   className="w-full p-2.5 rounded-xl border border-border bg-surface-muted text-13 text-text"
                 />
               </div>

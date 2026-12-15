@@ -1,17 +1,15 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, sql, type AnyColumn } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
+  attendanceRecords,
   channels,
   conversations,
   customers,
+  dailyTasks,
   escalations,
   messages,
-  orderItems,
-  orders,
-  payments,
-  products,
   users,
 } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
@@ -26,9 +24,6 @@ const analyticsQuerySchema = z.object({
 });
 
 type ChannelType = "whatsapp" | "instagram";
-
-/** Order statuses that count as a confirmed sale. */
-const CONFIRMED_STATUSES = ["confirmed", "in_production", "ready", "dispatched", "delivered"] as const;
 
 /** IST is UTC+5:30 all year (no DST), so a fixed offset is exact. */
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -59,8 +54,6 @@ const num = (v: unknown): number => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
 };
-/** Money in whole rupees. */
-const rupees = (v: unknown): number => Math.round(num(v));
 const rate = (part: number, whole: number): number => (whole > 0 ? Number((part / whole).toFixed(4)) : 0);
 
 export function changePct(current: number | null, previous: number | null): number | null {
@@ -116,7 +109,6 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       const convChannel = channel
         ? [sql`${conversations.channelId} in (select ${channels.id} from ${channels} where ${channels.businessId} = ${businessId} and ${channels.type} = ${channel})`]
         : [];
-      const orderChannel = channel ? [eq(orders.channel, channel)] : [];
 
       // ── Base conditions ──────────────────────────────────────────────────────
       const msgIn = (start: Date, end: Date, endInclusive: boolean, filtered = true) => [
@@ -131,30 +123,17 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         endInclusive ? lte(escalations.createdAt, end) : lt(escalations.createdAt, end),
         ...escChannel,
       ];
-      /** Non-deleted, non-cancelled orders created in the window (a "sale"). */
-      const salesIn = (start: Date, end: Date, endInclusive: boolean, filtered = true) => [
-        eq(orders.businessId, businessId),
-        eq(orders.isDeleted, false),
-        ne(orders.status, "cancelled"),
-        gte(orders.createdAt, start),
-        endInclusive ? lte(orders.createdAt, end) : lt(orders.createdAt, end),
-        ...(filtered ? orderChannel : []),
-      ];
-
-      const confirmedList = sql.join(CONFIRMED_STATUSES.map((s) => sql`${s}`), sql`, `);
-      const orderTotals = {
-        revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
-        orders: sql<number>`count(*)::int`,
-        confirmed: sql<number>`count(*) filter (where ${orders.status} in (${confirmedList}))::int`,
-      };
       const escTotals = {
         totalEscalations: sql<number>`count(*)::int`,
         avgResolutionSeconds: sql<number | null>`avg(extract(epoch from (${escalations.resolvedAt} - ${escalations.createdAt}))) filter (where ${escalations.resolvedAt} is not null)::int`,
       };
       const msgDayExpr = istDay(messages.createdAt);
-      const orderDayExpr = istDay(orders.createdAt);
-      const paidForOrder = sql`(select coalesce(sum(${payments.amount}), 0) from ${payments} where ${payments.orderId} = ${orders.id} and ${payments.status} = 'paid')`;
-      const productRevenue = sql<number>`coalesce(sum(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::float8`;
+      const todayIst = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
 
       const [
         msgStatsRows,
@@ -164,16 +143,14 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         escStatsRows,
         prevEscRows,
         reasonRows,
-        orderRows,
-        prevOrderRows,
-        orderDailyRows,
-        orderByChannelRows,
-        topProductRows,
         openEscRows,
         windowRows,
-        orderStateRows,
         byPersonRows,
         staffPerformanceRows,
+        funnelRows,
+        workforceRows,
+        taskRows,
+        leadStatRows,
       ] = await Promise.all([
         // Messages in range: totals, replies by sender, delivery outcomes, unique people
         db
@@ -244,51 +221,6 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           .where(and(...escIn(fromDate, toDate, true)))
           .groupBy(escalations.reason),
 
-        // Orders in range / previous period
-        db.select(orderTotals).from(orders).where(and(...salesIn(fromDate, toDate, true))),
-        db.select(orderTotals).from(orders).where(and(...salesIn(prevFromDate, fromDate, false))),
-
-        // Revenue per IST day
-        db
-          .select({
-            date: orderDayExpr,
-            revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
-            orders: sql<number>`count(*)::int`,
-          })
-          .from(orders)
-          .where(and(...salesIn(fromDate, toDate, true)))
-          .groupBy(orderDayExpr),
-
-        // Revenue per channel (never channel-filtered)
-        db
-          .select({
-            orderChannel: orders.channel,
-            revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
-            orders: sql<number>`count(*)::int`,
-          })
-          .from(orders)
-          .where(and(...salesIn(fromDate, toDate, true, false)))
-          .groupBy(orders.channel),
-
-        // Top products: every item sold in range, grouped by product (or name when unlinked)
-        db
-          .select({
-            productId: orderItems.productId,
-            name: sql<string>`coalesce(max(${products.name}), max(${orderItems.productName}))`,
-            imageUrl: sql<string | null>`max(${products.images} ->> 0)`,
-            units: sql<number>`coalesce(sum(${orderItems.quantity}), 0)::int`,
-            revenue: productRevenue,
-          })
-          .from(orderItems)
-          .innerJoin(orders, eq(orderItems.orderId, orders.id))
-          .leftJoin(products, and(eq(products.id, orderItems.productId), eq(products.businessId, businessId)))
-          .where(and(eq(orderItems.isDeleted, false), ...salesIn(fromDate, toDate, true)))
-          .groupBy(
-            orderItems.productId,
-            sql`case when ${orderItems.productId} is null then ${orderItems.productName} end`,
-          )
-          .orderBy(desc(productRevenue)),
-
         // Attention (current, not range-bound)
         db
           .select({
@@ -309,13 +241,6 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
               ...convChannel,
             ),
           ),
-        db
-          .select({
-            pendingOrders: sql<number>`count(*) filter (where ${orders.status} = 'pending')::int`,
-            unpaidBalance: sql<number>`coalesce(sum(greatest(0, ${orders.totalAmount} - ${paidForOrder})) filter (where ${orders.status} <> 'cancelled'), 0)::float8`,
-          })
-          .from(orders)
-          .where(and(eq(orders.businessId, businessId), eq(orders.isDeleted, false), ...orderChannel)),
 
         // Messages per customer/person in range
         db
@@ -327,7 +252,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             inbound: sql<number>`count(*) filter (where ${messages.direction} = 'inbound')::int`,
             outbound: sql<number>`count(*) filter (where ${messages.direction} = 'outbound')::int`,
             total: sql<number>`count(*)::int`,
-            ordersCount: sql<number>`(select count(*)::int from ${orders} where ${orders.customerId} = ${conversations.customerId} and ${orders.businessId} = ${businessId} and ${orders.isDeleted} = false and ${orders.status} <> 'cancelled')`,
+            leadStage: sql<string>`max(${customers.leadStage})`,
           })
           .from(messages)
           .innerJoin(conversations, eq(messages.conversationId, conversations.id))
@@ -360,6 +285,50 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           )
           .groupBy(users.id, users.name, users.role)
           .orderBy(desc(sql`count(*)`)),
+
+        // Lead pipeline funnel counts
+        db
+          .select({
+            stage: customers.leadStage,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(customers)
+          .where(eq(customers.businessId, businessId))
+          .groupBy(customers.leadStage),
+
+        // Today's workforce status
+        db
+          .select({
+            totalActive: sql<number>`count(*)::int`,
+            checkedIn: sql<number>`count(*) filter (where ${attendanceRecords.checkInAt} is not null and ${attendanceRecords.checkOutAt} is null)::int`,
+            checkedOut: sql<number>`count(*) filter (where ${attendanceRecords.checkOutAt} is not null)::int`,
+          })
+          .from(users)
+          .leftJoin(
+            attendanceRecords,
+            and(eq(attendanceRecords.userId, users.id), eq(attendanceRecords.workDate, todayIst)),
+          )
+          .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+
+        // Task completion summary
+        db
+          .select({
+            total: sql<number>`count(*)::int`,
+            completed: sql<number>`count(*) filter (where ${dailyTasks.status} = 'completed')::int`,
+            overdue: sql<number>`count(*) filter (where ${dailyTasks.status} = 'overdue')::int`,
+          })
+          .from(dailyTasks)
+          .where(eq(dailyTasks.businessId, businessId)),
+
+        // New leads created in range
+        db
+          .select({
+            newLeads: sql<number>`count(*) filter (where ${customers.createdAt} >= ${fromDate.toISOString()}::timestamptz and ${customers.createdAt} <= ${toDate.toISOString()}::timestamptz)::int`,
+            placed: sql<number>`count(*) filter (where ${customers.leadStage} = 'placed')::int`,
+            prevNewLeads: sql<number>`count(*) filter (where ${customers.createdAt} >= ${prevFromDate.toISOString()}::timestamptz and ${customers.createdAt} < ${fromDate.toISOString()}::timestamptz)::int`,
+          })
+          .from(customers)
+          .where(eq(customers.businessId, businessId)),
       ]);
 
       // ── Messages ─────────────────────────────────────────────────────────────
@@ -423,8 +392,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
       // ── Channels ─────────────────────────────────────────────────────────────
       const channelStats = {
-        whatsapp: { messages: 0, revenue: 0, orders: 0 },
-        instagram: { messages: 0, revenue: 0, orders: 0 },
+        whatsapp: { messages: 0 },
+        instagram: { messages: 0 },
       };
       const byChannel = {
         whatsapp: { inbound: 0, outbound: 0 },
@@ -438,36 +407,38 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         // byChannel follows the channel filter (the other channel stays 0).
         if (!channel || channel === row.type) byChannel[row.type] = counts;
       }
-      for (const row of orderByChannelRows) {
-        if (row.orderChannel !== "whatsapp" && row.orderChannel !== "instagram") continue;
-        channelStats[row.orderChannel].revenue = rupees(row.revenue);
-        channelStats[row.orderChannel].orders = num(row.orders);
-      }
+      // ── Recruitment: pipeline, workforce, tasks, leads ───────────────────────
+      const funnelMap = new Map(funnelRows.map((r) => [r.stage, num(r.count)]));
+      const leadPipeline = (["new", "screened", "shortlisted", "interview", "placed", "rejected"] as const).map(
+        (stage) => ({ stage, count: funnelMap.get(stage) ?? 0 }),
+      );
 
-      // ── Revenue / orders ─────────────────────────────────────────────────────
-      const revenueTotal = rupees(orderRows[0]?.revenue);
-      const revenuePrevious = rupees(prevOrderRows[0]?.revenue);
-      const orderByDay = new Map(orderDailyRows.filter((r) => r.date).map((r) => [r.date, r]));
-      const revenueDaily = days.map((date) => ({
-        date,
-        revenue: rupees(orderByDay.get(date)?.revenue),
-        orders: num(orderByDay.get(date)?.orders),
-      }));
-      const ordersTotal = num(orderRows[0]?.orders);
-      const ordersPreviousTotal = num(prevOrderRows[0]?.orders);
-      const confirmed = num(orderRows[0]?.confirmed);
-      const previousConfirmed = num(prevOrderRows[0]?.confirmed);
-      const pendingOrders = num(orderStateRows[0]?.pendingOrders);
+      const wfTotalActive = num(workforceRows[0]?.totalActive);
+      const wfCheckedIn = num(workforceRows[0]?.checkedIn);
+      const wfCheckedOut = num(workforceRows[0]?.checkedOut);
+      const workforce = {
+        totalActive: wfTotalActive,
+        checkedIn: wfCheckedIn,
+        checkedOut: wfCheckedOut,
+        absent: Math.max(0, wfTotalActive - wfCheckedIn - wfCheckedOut),
+      };
 
-      const topProducts = topProductRows
-        .map((r) => ({
-          productId: r.productId ?? null,
-          name: r.name ?? "",
-          imageUrl: r.imageUrl ?? null,
-          units: num(r.units),
-          revenue: rupees(r.revenue),
-        }))
-        .sort((a, b) => b.revenue - a.revenue);
+      const tasksTotal = num(taskRows[0]?.total);
+      const tasksCompleted = num(taskRows[0]?.completed);
+      const taskSummary = {
+        total: tasksTotal,
+        completed: tasksCompleted,
+        overdue: num(taskRows[0]?.overdue),
+        completionRate: tasksTotal > 0 ? Math.round((tasksCompleted / tasksTotal) * 100) : 0,
+      };
+
+      const newLeadsCount = num(leadStatRows[0]?.newLeads);
+      const prevNewLeadsCount = num(leadStatRows[0]?.prevNewLeads);
+      const leads = {
+        newInPeriod: newLeadsCount,
+        placed: num(leadStatRows[0]?.placed),
+        prevNewInPeriod: prevNewLeadsCount,
+      };
 
       const outboundSender = {
         ai: num(msgStats?.sentByAi),
@@ -479,7 +450,6 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       const oldestOpenEsc = openEscRows[0]?.oldestOpenEscalationAt;
 
       const byPerson = (byPersonRows || []).map((r) => {
-        const ordersCount = num((r as any).ordersCount);
         const inboundCount = num(r.inbound);
         const outboundCount = num(r.outbound);
         return {
@@ -490,14 +460,14 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           inbound: inboundCount,
           outbound: outboundCount,
           total: num(r.total),
-          ordersCount,
-          contactType: ordersCount > 0 ? ("customer" as const) : ("lead" as const),
+          leadStage: r.leadStage ?? null,
+          contactType: r.leadStage === "placed" ? ("placed" as const) : ("lead" as const),
           replied: outboundCount > 0,
         };
       });
 
       const leadsMessaged = byPerson.filter((p) => p.contactType === "lead" && p.inbound > 0).length;
-      const customersMessaged = byPerson.filter((p) => p.contactType === "customer" && p.inbound > 0).length;
+      const customersMessaged = byPerson.filter((p) => p.contactType === "placed" && p.inbound > 0).length;
 
       return {
         from,
@@ -530,30 +500,18 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         byChannel,
         byReason,
         messagesDaily,
-        revenue: {
-          total: revenueTotal,
-          previous: revenuePrevious,
-          daily: revenueDaily,
-        },
-        orders: {
-          total: ordersTotal,
-          previousTotal: ordersPreviousTotal,
-          confirmed,
-          previousConfirmed,
-          pending: pendingOrders,
-        },
+        leadPipeline,
+        workforce,
+        taskSummary,
+        leads,
         channels: channelStats,
-        topProducts,
         attention: {
           openEscalations: num(openEscRows[0]?.openEscalations),
           oldestOpenEscalationAt: oldestOpenEsc ? new Date(oldestOpenEsc).toISOString() : null,
           windowsClosingSoon: num(windowRows[0]?.windowsClosingSoon),
-          pendingOrders,
-          unpaidBalance: rupees(orderStateRows[0]?.unpaidBalance),
         },
         trends: {
-          revenue: trend(revenueTotal, revenuePrevious),
-          orders: trend(ordersTotal, ordersPreviousTotal),
+          leads: trend(newLeadsCount, prevNewLeadsCount),
           messages: trend(total, prevTotal),
           autoReplyRate: trend(autoReplyRate, prevAutoReplyRate),
           avgResponseTimeSeconds: {
@@ -598,6 +556,107 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
     async () => {
       const summaries = await runPeriodicDigest(4);
       return { sent: true, summaries };
+    },
+  );
+
+  // GET /analytics/employee-kpis - Workforce status, lead pipeline funnel & employee KPI leaderboard
+  app.get(
+    "/analytics/employee-kpis",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const businessId = request.user.businessId;
+      const todayIst = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+      const [teamUsers, todayAttendance, taskRows, funnelRows, leadOwnerRows] = await Promise.all([
+        db
+          .select({ id: users.id, name: users.name, role: users.role, active: users.active })
+          .from(users)
+          .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+        db
+          .select()
+          .from(attendanceRecords)
+          .where(and(eq(attendanceRecords.businessId, businessId), eq(attendanceRecords.workDate, todayIst))),
+        db
+          .select()
+          .from(dailyTasks)
+          .where(eq(dailyTasks.businessId, businessId)),
+        db
+          .select({
+            stage: customers.leadStage,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(customers)
+          .where(eq(customers.businessId, businessId))
+          .groupBy(customers.leadStage),
+        db
+          .select({
+            assignedToUserId: customers.assignedToUserId,
+            totalLeads: sql<number>`count(*)::int`,
+            placedLeads: sql<number>`count(*) filter (where ${customers.leadStage} = 'placed')::int`,
+          })
+          .from(customers)
+          .where(eq(customers.businessId, businessId))
+          .groupBy(customers.assignedToUserId),
+      ]);
+
+      const attByUser = new Map(todayAttendance.map((a) => [a.userId, a]));
+      const leadsByUser = new Map(
+        leadOwnerRows.filter((r) => r.assignedToUserId).map((r) => [r.assignedToUserId!, r]),
+      );
+
+      const employeeKpis = teamUsers.map((u) => {
+        const userTasks = taskRows.filter((t) => t.assignedToUserId === u.id);
+        const completed = userTasks.filter((t) => t.status === "completed").length;
+        const overdue = userTasks.filter((t) => t.status === "overdue").length;
+        const totalTasks = userTasks.length;
+        const completionRate = totalTasks > 0 ? Math.round((completed / totalTasks) * 100) : 0;
+        const att = attByUser.get(u.id);
+        const leadStats = leadsByUser.get(u.id);
+        const totalLeads = num(leadStats?.totalLeads);
+        const placedLeads = num(leadStats?.placedLeads);
+        const conversionRate = totalLeads > 0 ? Math.round((placedLeads / totalLeads) * 100) : 0;
+
+        return {
+          userId: u.id,
+          name: u.name,
+          role: u.role,
+          checkedIn: Boolean(att?.checkInAt),
+          checkedOut: Boolean(att?.checkOutAt),
+          attendanceStatus: att?.status ?? "absent",
+          totalTasks,
+          completedTasks: completed,
+          overdueTasks: overdue,
+          completionRate,
+          totalLeads,
+          placedLeads,
+          conversionRate,
+        };
+      });
+
+      const funnelMap = new Map(funnelRows.map((r) => [r.stage, num(r.count)]));
+      const leadFunnel = (["new", "screened", "shortlisted", "interview", "placed", "rejected"] as const).map(
+        (stage) => ({
+          stage,
+          count: funnelMap.get(stage) ?? 0,
+        }),
+      );
+
+      return {
+        workDate: todayIst,
+        workforce: {
+          totalActive: teamUsers.length,
+          checkedIn: employeeKpis.filter((e) => e.checkedIn && !e.checkedOut).length,
+          checkedOut: employeeKpis.filter((e) => e.checkedOut).length,
+          absent: employeeKpis.filter((e) => !e.checkedIn).length,
+        },
+        leadFunnel,
+        employeeKpis,
+      };
     },
   );
 };

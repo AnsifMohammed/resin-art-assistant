@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import * as Sentry from "@sentry/react";
 import { AppShell } from "./components/layout/AppShell.tsx";
 import { RequireAdmin } from "./guards/RequireAdmin.tsx";
+import { RequireHR } from "./guards/RequireHR.tsx";
+import { RequireSuperAdmin } from "./guards/RequireSuperAdmin.tsx";
 import { RequireAuth } from "./guards/RequireAuth.tsx";
 import { roleHome } from "./guards/roleHome.ts";
 import { useAuth } from "./hooks/useAuth.ts";
@@ -22,8 +24,12 @@ import AuditLog from "./pages/AuditLog.tsx";
 import UserManagement from "./pages/UserManagement.tsx";
 import Settings from "./pages/Settings.tsx";
 import StaffChat from "./pages/StaffChat.tsx";
+import HRPortal from "./pages/HRPortal.tsx";
+import Tasks from "./pages/Tasks.tsx";
+import SuperAdminDashboard from "./pages/SuperAdminDashboard.tsx";
 
 const SentryRoutes = Sentry.withSentryReactRouterV7Routing(Routes);
+const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
 
 /** "/" → role landing page (admin → /inbox, staff → /escalations), from the backend user. */
 function RoleHome() {
@@ -59,23 +65,34 @@ export default function App() {
 
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
-            {/* Admin-only routes */}
-            <Route element={<RequireAdmin />}>
-              <Route path="/analytics" element={<Analytics />} />
-              <Route path="/inbox" element={<Inbox />} />
-              <Route path="/orders" element={<Orders />} />
-              <Route path="/customers" element={<Customers />} />
-              <Route path="/catalogue" element={<Catalogue />} />
-              <Route path="/broadcast" element={<Broadcast />} />
-              <Route path="/templates" element={<Templates />} />
-              <Route path="/ig-comments" element={<IGComments />} />
-              <Route path="/knowledge-base" element={<KnowledgeBase />} />
+            {/* Super Admin only routes */}
+            <Route element={<RequireSuperAdmin />}>
+              <Route path="/super-admin" element={<SuperAdminDashboard />} />
               <Route path="/audit-log" element={<AuditLog />} />
-              <Route path="/users" element={<UserManagement />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
 
-            {/* Staff + Admin routes */}
+            {/* HR Manager & Super Admin routes */}
+            <Route element={<RequireHR />}>
+              <Route path="/analytics" element={<Analytics />} />
+              <Route path="/users" element={<UserManagement />} />
+              <Route path="/templates" element={<Templates />} />
+              <Route path="/ig-comments" element={<IGComments />} />
+              <Route path="/knowledge-base" element={<KnowledgeBase />} />
+            </Route>
+
+            {/* Team Lead, HR Manager & Super Admin routes */}
+            <Route element={<RequireAdmin />}>
+              {ECOMMERCE_ENABLED && <Route path="/orders" element={<Orders />} />}
+              <Route path="/customers" element={<Customers />} />
+              {ECOMMERCE_ENABLED && <Route path="/catalogue" element={<Catalogue />} />}
+              <Route path="/broadcast" element={<Broadcast />} />
+            </Route>
+
+            {/* All authenticated roles (including Employee) */}
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/hr" element={<HRPortal />} />
             <Route path="/escalations" element={<Escalations />} />
             <Route path="/conversations/:id" element={<StaffChat />} />
 

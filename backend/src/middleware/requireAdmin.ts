@@ -1,8 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { AppError } from "../lib/errors.ts";
+import { requireHROrAbove } from "./requireHROrAbove.ts";
 
-export async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (!request.user || request.user.role !== "admin") {
-    throw new AppError(403, "Admin access required", "FORBIDDEN");
-  }
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  return requireHROrAbove(request, reply);
 }

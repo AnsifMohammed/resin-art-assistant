@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Filter,
@@ -34,17 +34,16 @@ import { TagBadge } from "../components/ui/Badge.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import {
   useConversation,
-  useConversationOrders,
   useInfiniteConversations,
   useMarkRead,
   useSummarizeConversation,
   type ConversationFilters,
 } from "../hooks/useConversations.ts";
-import { useCustomer, useCustomerOrders, useUpdateCustomer } from "../hooks/useCustomers.ts";
+import { useCustomer, useUpdateCustomer } from "../hooks/useCustomers.ts";
+import { LEAD_STAGES, type LeadStage } from "../types/index.ts";
 import { useDebounced } from "../hooks/useDebounced.ts";
 import { cn } from "../lib/cn.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
-import { formatRupees } from "../lib/customers.ts";
 import { customerLabel, formatDateTime, formatRelative, formatShortDate, humanize } from "../lib/format.ts";
 import {
   CHANNEL_TYPES,
@@ -63,7 +62,7 @@ const FILTERS: Array<{ key: FilterState; label: string; danger?: boolean }> = [
   { key: "all", label: "All" },
   { key: "follow_up", label: "Follow-up" },
   { key: "lead", label: "Leads" },
-  { key: "customer", label: "Customers" },
+  { key: "customer", label: "Placed" },
   { key: "unread", label: "Unread" },
   { key: "ai_active", label: "AI active" },
   { key: "escalated", label: "Escalated", danger: true },
@@ -139,18 +138,35 @@ function ConversationRow({
             <span className={cn("block truncate text-13 text-text", item.unread ? "font-bold" : "font-semibold")}>
               {name}
             </span>
-            {item.customer.name && (
-              <p className="truncate text-11 text-text-muted">{item.customer.handleOrPhone}</p>
-            )}
+            <p className="truncate text-11 text-text-muted">
+              {item.customer.name ? `${item.customer.handleOrPhone} · ` : ""}
+              <span className={item.contactType === "customer" ? "text-emerald-600 dark:text-emerald-400 font-medium" : "text-sky-600 dark:text-sky-400 font-medium"}>
+                {item.contactType === "customer" ? "Placed" : "Lead"}
+              </span>
+            </p>
           </div>
 
-          <div className="shrink-0 text-right pt-0.5">
-            <time dateTime={when} title={formatDateTime(when)} className="text-11 text-text-muted tabular-nums">
-              {formatRelative(when)}
-            </time>
-            {item.unread && (
-              <span className="ml-auto mt-1 block h-1.5 w-1.5 rounded-full bg-primary" aria-label="Unread" role="img" />
-            )}
+          <div className="shrink-0 flex items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSummary(item);
+              }}
+              title="View & refresh AI Summary"
+              aria-label={`Summarize conversation with ${name}`}
+              className="rounded-md p-1 text-text-muted hover:text-primary hover:bg-surface-muted transition-colors cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+            </button>
+            <div className="text-right">
+              <time dateTime={when} title={formatDateTime(when)} className="text-11 text-text-muted tabular-nums">
+                {formatRelative(when)}
+              </time>
+              {item.unread && (
+                <span className="ml-auto mt-1 block h-1.5 w-1.5 rounded-full bg-primary" aria-label="Unread" role="img" />
+              )}
+            </div>
           </div>
         </div>
 
@@ -166,26 +182,21 @@ function ConversationRow({
           )}
         </p>
 
-        <div className="flex items-center justify-between gap-1.5 pt-0.5 text-10">
-          <div className="flex flex-wrap items-center gap-1 min-w-0">
+        <div className="flex items-center gap-1.5 pt-0.5 text-10">
+          {item.openEscalation ? (
+            <EscalationBadge reason={item.openEscalation.reason} />
+          ) : (
             <ConvStateChip state={item.state} />
-            {item.openEscalation
-              ? <EscalationBadge reason={item.openEscalation.reason} />
-              : item.tag && <TagBadge tag={item.tag} />}
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSummary(item);
-            }}
-            title="View & refresh AI Summary"
-            aria-label={`Summarize conversation with ${name}`}
-            className="shrink-0 inline-flex items-center gap-1 rounded-md border border-border/70 bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-text-muted hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
-          >
-            <Sparkles className="h-3 w-3 text-primary" />
-            <span>Summary</span>
-          </button>
+          )}
+          {item.tag ? (
+            <TagBadge tag={item.tag} />
+          ) : (
+            item.needsFollowUp && (
+              <span className="rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 font-semibold">
+                Follow-up
+              </span>
+            )
+          )}
         </div>
       </div>
     </div>
@@ -299,8 +310,8 @@ function ConversationPane({
                 ? "bg-surface-muted text-text ring-1 ring-primary/20"
                 : "bg-surface text-text-muted hover:text-text",
             )}
-            title="Toggle customer details panel"
-            aria-label="Toggle customer details panel"
+            title="Toggle candidate details panel"
+            aria-label="Toggle candidate details panel"
             aria-pressed={showPanel}
           >
             {showPanel ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
@@ -333,9 +344,8 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-/** Admin-only customer data for the panel: flags, city, spend, recent orders, editable notes. */
+/** Candidate profile panel: flags, stage, experience, skills, fit score, resume, editable notes. */
 function CustomerInsights({
-  conversationId,
   customerId,
   fallbackNotes,
 }: {
@@ -343,13 +353,10 @@ function CustomerInsights({
   customerId: string;
   fallbackNotes: string | null;
 }) {
-  const navigate = useNavigate();
   const customerQuery = useCustomer(customerId);
-  const convOrders = useConversationOrders(conversationId);
-  const custOrders = useCustomerOrders(!conversationId ? customerId : null);
-  const ordersQuery = conversationId ? convOrders : custOrders;
   const update = useUpdateCustomer();
   const c = customerQuery.data;
+  const [resumeDraft, setResumeDraft] = useState<string | null>(null);
 
   const save = (body: UpdateCustomerRequest, success?: string) => {
     if (!c) return;
@@ -359,7 +366,7 @@ function CustomerInsights({
         onSuccess: () => {
           if (success) toast.success(success, { description: customerLabel(c) });
         },
-        onError: (err) => toast.error("Couldn't update customer", { description: err.message }),
+        onError: (err) => toast.error("Couldn't update candidate", { description: err.message }),
       },
     );
   };
@@ -378,7 +385,7 @@ function CustomerInsights({
     return (
       <div className="space-y-3 border-t border-border/60 pt-3">
         <div className="flex items-center justify-between text-11 text-text-muted">
-          <span>Couldn't load orders and flags.</span>
+          <span>Couldn't load candidate profile.</span>
           <button
             type="button"
             onClick={() => void customerQuery.refetch()}
@@ -396,7 +403,9 @@ function CustomerInsights({
     );
   }
 
-  const orders = ordersQuery.data ?? [];
+  const currentStage = (c.leadStage ?? "new") as LeadStage;
+  const skills = Array.isArray(c.skills) ? c.skills : [];
+
   return (
     <div className="space-y-3 border-t border-border/60 pt-3">
       <div className="flex items-center justify-between gap-2">
@@ -433,45 +442,96 @@ function CustomerInsights({
         {c.optedOut && <OptedOutBadge />}
       </div>
 
+      {/* Lead Stage control */}
+      <div className="space-y-1">
+        <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted">
+          Pipeline Stage
+        </label>
+        <select
+          value={currentStage}
+          disabled={update.isPending}
+          onChange={(e) => save({ leadStage: e.target.value as LeadStage }, `Stage updated to ${humanize(e.target.value)}`)}
+          className="w-full rounded-lg border border-border bg-surface-muted/50 px-2.5 py-1.5 text-12 font-semibold text-text"
+        >
+          {LEAD_STAGES.map((stage) => (
+            <option key={stage} value={stage}>
+              {humanize(stage)}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <dl className="divide-y divide-border/60">
         <DetailRow label="City">{c.city ?? "Unknown"}</DetailRow>
-        <DetailRow label="Orders">{c.ordersCount}</DetailRow>
-        <DetailRow label="Total spend">{formatRupees(c.totalSpend)}</DetailRow>
+        <DetailRow label="Experience">
+          {c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}
+          {c.experienceLevel ? ` (${c.experienceLevel})` : ""}
+        </DetailRow>
+        <DetailRow label="Fit Score">
+          {c.fitScore != null ? `${c.fitScore}/100` : "—"}
+        </DetailRow>
+        {c.leadCategory && <DetailRow label="Category">{c.leadCategory}</DetailRow>}
       </dl>
 
-      <div className="space-y-1.5">
+      {skills.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Skills</p>
+          <div className="flex flex-wrap gap-1">
+            {skills.map((sk) => (
+              <span
+                key={sk}
+                className="rounded-md border border-border bg-surface-muted px-2 py-0.5 text-11 text-text"
+              >
+                {sk}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Resume URL */}
+      <div className="space-y-1">
         <div className="flex items-center justify-between">
-          <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Recent orders</p>
-          {orders.length > 0 && (
+          <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Resume / CV</p>
+          <button
+            type="button"
+            onClick={() => setResumeDraft(resumeDraft !== null ? null : (c.resumeUrl ?? ""))}
+            className="text-11 font-semibold text-primary-text hover:underline cursor-pointer"
+          >
+            {resumeDraft !== null ? "Cancel" : c.resumeUrl ? "Edit link" : "Add link"}
+          </button>
+        </div>
+        {resumeDraft !== null ? (
+          <div className="flex gap-1.5">
+            <input
+              type="url"
+              value={resumeDraft}
+              onChange={(e) => setResumeDraft(e.target.value)}
+              placeholder="https://..."
+              className="flex-1 rounded-lg border border-border bg-surface px-2 py-1 text-11 text-text"
+            />
             <button
               type="button"
-              onClick={() => navigate("/orders")}
-              className="text-11 font-semibold text-primary-text hover:underline cursor-pointer"
+              onClick={() => {
+                save({ resumeUrl: resumeDraft.trim() || null }, "Resume link updated");
+                setResumeDraft(null);
+              }}
+              className="rounded-lg bg-primary px-2.5 py-1 text-11 font-semibold text-primary-foreground cursor-pointer"
             >
-              All orders
+              Save
             </button>
-          )}
-        </div>
-        {ordersQuery.isPending ? (
-          <Skeleton className="h-10 w-full" />
-        ) : ordersQuery.isError ? (
-          <p className="text-11 text-text-muted">Couldn't load orders.</p>
-        ) : orders.length === 0 ? (
-          <p className="text-11 text-text-muted">No orders yet.</p>
+          </div>
+        ) : c.resumeUrl ? (
+          <a
+            href={c.resumeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-12 font-medium text-primary-text hover:underline break-all"
+          >
+            Open Resume / CV
+          </a>
         ) : (
-          <ul className="divide-y divide-border/50 rounded-lg border border-border">
-            {orders.slice(0, 3).map((o) => (
-              <li key={o.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-12">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-text">{o.orderNo}</p>
-                  <p className="text-11 text-text-muted">
-                    {humanize(o.status)} · {formatShortDate(o.createdAt)}
-                  </p>
-                </div>
-                <span className="shrink-0 font-semibold tabular-nums text-text">{formatRupees(o.totalAmount)}</span>
-              </li>
-            ))}
-          </ul>
+          <p className="text-11 text-text-muted">No resume uploaded yet.</p>
         )}
       </div>
 
@@ -555,7 +615,58 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
           <DetailRow label="Reply window">
             <WindowCountdown windowClosesAt={conversation.windowClosesAt} />
           </DetailRow>
-          <DetailRow label="Customer since">{formatShortDate(customer.createdAt)}</DetailRow>
+          <DetailRow label="Lead since">{formatShortDate(customer.createdAt)}</DetailRow>
+
+          {/* Extracted Candidate Profile (Knowvya) */}
+          {customer.leadStage && (
+            <DetailRow label="Stage">
+              <span className="rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 px-1.5 py-0.5 text-11 font-semibold capitalize">
+                {customer.leadStage}
+              </span>
+            </DetailRow>
+          )}
+          {(customer.experienceLevel || customer.experienceYears !== undefined) && (
+            <DetailRow label="Experience">
+              {[
+                customer.experienceYears !== null && customer.experienceYears !== undefined
+                  ? `${customer.experienceYears} yrs`
+                  : null,
+                customer.experienceLevel ?? null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—"}
+            </DetailRow>
+          )}
+          {customer.fitScore !== null && customer.fitScore !== undefined && (
+            <DetailRow label="Fit Score">
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {customer.fitScore} / 100
+              </span>
+            </DetailRow>
+          )}
+          {Array.isArray(customer.skills) && customer.skills.length > 0 && (
+            <DetailRow label="Skills">
+              <div className="flex flex-wrap gap-1 justify-end">
+                {customer.skills.slice(0, 6).map((sk) => (
+                  <span key={sk} className="rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-text">
+                    {sk}
+                  </span>
+                ))}
+              </div>
+            </DetailRow>
+          )}
+          {customer.resumeUrl && (
+            <DetailRow label="Resume">
+              <a
+                href={customer.resumeUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-11 font-semibold text-primary hover:underline"
+              >
+                View CV / PDF
+              </a>
+            </DetailRow>
+          )}
           <DetailRow label="Contact Type">
             <div className="flex items-center gap-2">
               <span
@@ -617,13 +728,13 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
             },
           );
         }}
-        title={confirmContactType === "customer" ? "Mark as Customer?" : "Revert to Lead?"}
+        title={confirmContactType === "customer" ? "Mark as Placed?" : "Revert to Lead?"}
         description={
           confirmContactType === "customer"
-            ? `This will mark ${name} as a customer, even without any orders.`
-            : `This will revert ${name} back to a lead.`
+            ? `This will mark ${name} as placed in the recruitment pipeline.`
+            : `This will revert ${name} back to an active lead.`
         }
-        confirmLabel={confirmContactType === "customer" ? "Mark as Customer" : "Revert to Lead"}
+        confirmLabel={confirmContactType === "customer" ? "Mark as Placed" : "Revert to Lead"}
         tone={confirmContactType === "customer" ? "primary" : "warning"}
       />
     </>
@@ -972,7 +1083,7 @@ export default function Inbox() {
               <MessagesSquare className="h-6 w-6" aria-hidden />
             </div>
             <h3 className="font-outfit text-16 font-bold text-text">Select a conversation</h3>
-            <p className="mt-1.5 text-13 text-text-muted">Pick a customer on the left to read the thread and reply.</p>
+            <p className="mt-1.5 text-13 text-text-muted">Pick a candidate on the left to read the thread and reply.</p>
           </div>
         )}
       </div>

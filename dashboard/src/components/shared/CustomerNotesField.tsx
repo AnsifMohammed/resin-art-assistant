@@ -13,7 +13,7 @@ export function CustomerNotesField({
   onSave,
   saving = false,
   rows = 3,
-  label = "Studio Notes",
+  label = "Candidate Notes",
   className,
 }: {
   value: string | null;

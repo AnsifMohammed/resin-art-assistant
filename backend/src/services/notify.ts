@@ -21,7 +21,7 @@ export async function notifyEscalation(params: NotifyEscalationParams): Promise<
     .from(users)
     .where(eq(users.businessId, params.businessId));
 
-  const admins = allUsers.filter((u) => u.role === "admin" && u.active);
+  const admins = allUsers.filter((u) => (u.role === "super_admin" || u.role === "hr_manager") && u.active);
   const primaryAdmin = admins[0];
 
   // 1. Email notification: send to primary admin (and assigned staff if assigned)
@@ -69,7 +69,7 @@ export async function notifyEscalation(params: NotifyEscalationParams): Promise<
   const eligibleSubs = subs.filter((s) => {
     if (!s.userActive) return false;
     // Admins always receive escalation notifications
-    if (s.userRole === "admin") return true;
+    if (s.userRole === "super_admin" || s.userRole === "hr_manager" || s.userRole === "team_lead") return true;
     // If assigned to a specific staff member, ONLY that staff member receives it
     if (params.assignedToUserId) {
       return s.userId === params.assignedToUserId;
@@ -115,7 +115,7 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
     .from(users)
     .where(eq(users.businessId, params.businessId));
 
-  const admins = allUsers.filter((u) => u.role === "admin" && u.active);
+  const admins = allUsers.filter((u) => (u.role === "super_admin" || u.role === "hr_manager") && u.active);
   const primaryAdmin = admins[0];
 
   if (primaryAdmin) {
@@ -139,7 +139,7 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
     .innerJoin(users, eq(pushSubscriptions.userId, users.id))
     .where(eq(pushSubscriptions.businessId, params.businessId));
 
-  const eligibleSubs = subs.filter((s) => s.userActive && s.userRole === "admin");
+  const eligibleSubs = subs.filter((s) => s.userActive && s.userRole !== "employee");
   const handle = params.commenterUsername ? `@${params.commenterUsername}` : "Instagram user";
 
   for (const item of eligibleSubs) {

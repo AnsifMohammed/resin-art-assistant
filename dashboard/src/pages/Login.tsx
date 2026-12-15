@@ -24,8 +24,10 @@ const SHOW_DEMO_LOGINS = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO
  */
 const DEMO_ACCOUNTS: DemoAccount[] = SHOW_DEMO_LOGINS
   ? [
-    { role: "admin", label: "Demo admin", email: "asha@asharesins.com", password: "changeme123" },
-    { role: "staff", label: "Demo staff", email: "priya@asharesins.com", password: "staffpass123" },
+    { role: "super_admin", label: "Super Admin", email: "admin@knowvya.com", password: "admin123" },
+    { role: "hr_manager", label: "HR Manager", email: "hr@knowvya.com", password: "hr123456" },
+    { role: "team_lead", label: "Team Lead", email: "lead@knowvya.com", password: "lead1234" },
+    { role: "employee", label: "Employee", email: "emp@knowvya.com", password: "emp12345" },
   ]
   : [];
 
@@ -64,10 +66,9 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [shake, setShake] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
 
   useEffect(() => {
-    document.title = "Sign in · Saba Art Assistant";
+    document.title = "Sign in · Knowvya";
   }, []);
 
   if (status === "authenticated" && user) {
@@ -94,7 +95,7 @@ export default function Login() {
       // Role comes only from the backend response (and the JWT it signs).
       const signedIn = await login(email, password);
       toast.success(
-        `Signed in as ${signedIn.name} (${signedIn.role === "admin" ? "Admin" : "Staff"})`
+        `Signed in as ${signedIn.name} (${signedIn.role.replace("_", " ")})`
       );
       navigate(destinationFor(signedIn.role, from), { replace: true });
     } catch (err) {
@@ -116,37 +117,30 @@ export default function Login() {
           Mobile & Tablet (<1024px): Hidden completely as requested
       ──────────────────────────────────────────────────────────────────── */}
       <section
-        className="hidden lg:block relative lg:w-[50%] xl:w-[55%] min-h-dvh shrink-0 overflow-hidden bg-stone-900 select-none"
-        aria-label="Saba Art showcase"
+        className="hidden lg:flex flex-col justify-between relative lg:w-[50%] xl:w-[55%] min-h-dvh shrink-0 overflow-hidden bg-gradient-to-br from-slate-950 via-sky-950 to-teal-950 select-none p-10 xl:p-14"
+        aria-label="Knowvya Recruitment CRM"
       >
-        <img
-          src="/login-backdrop.jpg"
-          alt="Amber, gold and teal resin pour"
-          onLoad={() => setImageLoaded(true)}
-          className={`w-full h-full object-cover transition-opacity duration-300 motion-reduce:transition-none ${
-            imageLoaded ? "opacity-100" : "opacity-0"
-          }`}
-        />
-
-        {/* Dark gradient overlay over bottom half */}
         <div
-          className="absolute inset-0 pointer-events-none"
+          className="absolute inset-0 pointer-events-none opacity-40"
           style={{
             background:
-              "linear-gradient(to bottom, transparent 0%, transparent 40%, rgba(12, 10, 9, 0.75) 100%)",
+              "radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.35), transparent 55%), radial-gradient(circle at 80% 80%, rgba(15, 118, 110, 0.35), transparent 55%)",
           }}
         />
+        <div className="relative z-10 flex items-center gap-3">
+          <SabaLogo className="w-9 h-9 rounded-md" />
+          <span className="font-['Outfit',sans-serif] font-bold text-lg text-white tracking-tight">
+            Knowvya
+          </span>
+        </div>
 
         {/* Bottom-left text block */}
-        <div className="absolute bottom-0 left-0 p-8 lg:p-12 xl:p-14 text-white pointer-events-none">
-          {/* Small caps label */}
-          <p className="text-[12px] md:text-[13px] font-semibold tracking-[0.08em] uppercase text-white/95">
-            HANDMADE RESIN ART · COIMBATORE
+        <div className="relative z-10 text-white pointer-events-none">
+          <p className="text-[12px] md:text-[13px] font-semibold tracking-[0.08em] uppercase text-sky-300">
+            AI-POWERED RECRUITMENT · COIMBATORE
           </p>
-
-          {/* Headline */}
           <h2 className="mt-2.5 text-[28px] xl:text-[34px] font-semibold leading-[1.2] max-w-[480px] lg:max-w-[520px] text-white font-['Outfit',sans-serif]">
-            Every piece poured by hand. Every customer answered on time.
+            Every candidate screened. Every lead followed up.
           </h2>
         </div>
       </section>
@@ -185,7 +179,7 @@ export default function Login() {
           >
             <SabaLogo className="w-8 h-8 rounded-sm" />
             <span className="font-['Outfit',sans-serif] text-[20px] sm:text-[22px] font-bold tracking-tight text-stone-900 dark:text-[#F1F5F9]">
-              Saba Art
+              Knowvya
             </span>
           </div>
 
@@ -195,7 +189,7 @@ export default function Login() {
               Welcome back
             </h1>
             <p className="text-[14px] sm:text-[15px] text-stone-500 dark:text-[#94A3B8] mt-1 sm:mt-1.5 leading-normal">
-              Sign in to answer customers and manage your shop.
+              Sign in to manage candidates, leads and your team.
             </p>
           </div>
 
@@ -225,8 +219,8 @@ export default function Login() {
                 spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@asharesins.com"
-                className="w-full h-[48px] px-3.5 rounded-[10px] text-[16px] md:text-[14px] bg-stone-50 dark:bg-[#1A2335] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] text-stone-900 dark:text-[#F1F5F9] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-[#F59E0B] transition"
+                placeholder="name@knowvya.com"
+                className="w-full h-[48px] px-3.5 rounded-[10px] text-[16px] md:text-[14px] bg-stone-50 dark:bg-[#1A2335] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] text-stone-900 dark:text-[#F1F5F9] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 transition"
               />
             </div>
 
@@ -247,7 +241,7 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full h-[48px] pl-3.5 pr-12 rounded-[10px] text-[16px] md:text-[14px] bg-stone-50 dark:bg-[#1A2335] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] text-stone-900 dark:text-[#F1F5F9] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-[#F59E0B] transition"
+                  className="w-full h-[48px] pl-3.5 pr-12 rounded-[10px] text-[16px] md:text-[14px] bg-stone-50 dark:bg-[#1A2335] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] text-stone-900 dark:text-[#F1F5F9] placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 transition"
                 />
                 <button
                   type="button"
@@ -277,7 +271,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full h-[50px] sm:h-[48px] rounded-[10px] bg-[#F59E0B] hover:bg-[#E58E00] active:scale-[0.99] text-[#111827] font-semibold font-['Outfit',sans-serif] text-[16px] sm:text-[15px] shadow-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed mt-0.5 sm:mt-1"
+              className="w-full h-[50px] sm:h-[48px] rounded-[10px] bg-sky-500 hover:bg-sky-600 active:scale-[0.99] text-white font-semibold font-['Outfit',sans-serif] text-[16px] sm:text-[15px] shadow-sm flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed mt-0.5 sm:mt-1"
             >
               {loading ? (
                 <>
@@ -293,7 +287,7 @@ export default function Login() {
           {/* 4. Under Form Helper Note */}
           <div className="animate-rise-fade" style={{ animationDelay: "120ms" }}>
             <p className="text-[12px] sm:text-[13px] text-stone-500 dark:text-[#94A3B8] text-center leading-relaxed">
-              Owner and helpers use the same sign-in. Forgot your password? Ask the shop owner to reset it.
+              Contact your administrator to reset it.
             </p>
           </div>
 
@@ -314,12 +308,12 @@ export default function Login() {
                     onClick={() => prefill(account)}
                     title={`Fill in ${account.email}`}
                     className={`inline-flex items-center gap-1.5 py-1.5 px-3.5 sm:px-3 min-h-[38px] sm:min-h-[34px] rounded-full text-[13px] sm:text-[12px] font-medium border transition active:scale-[0.98] cursor-pointer ${
-                      account.role === "admin"
+                      account.role !== "employee"
                         ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/25 hover:bg-emerald-500/15"
                         : "bg-purple-500/10 text-purple-800 dark:text-purple-300 border-purple-500/25 hover:bg-purple-500/15"
                     }`}
                   >
-                    {account.role === "admin" ? (
+                    {account.role !== "employee" ? (
                       <Shield size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
                     ) : (
                       <User size={13} className="text-purple-600 dark:text-purple-400 shrink-0" />

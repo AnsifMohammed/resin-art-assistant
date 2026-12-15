@@ -98,7 +98,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     offs.push(
       transport.on("escalation:new", (e) => {
         invalidateEscalations();
-        if (role === "admin") invalidateConversations();
+        if (role !== "employee") invalidateConversations();
         toast({
           variant: "warning",
           title: `New escalation: ${e.customerName}`,
@@ -108,7 +108,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }),
     );
 
-    if (role === "admin") {
+    if (role !== "employee") {
       // State/tag changes also move items in and out of the escalation queue (escalate, resolve).
       offs.push(
         transport.on("conversation:updated", () => {
@@ -204,7 +204,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     if (wasConnected.current) {
       void qc.invalidateQueries({ queryKey: queryKeys.escalations.all });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations.all });
-      if (role === "admin") {
+      if (role !== "employee") {
         void qc.invalidateQueries({ queryKey: queryKeys.settings.all });
         void qc.invalidateQueries({ queryKey: queryKeys.customers.all });
         void qc.invalidateQueries({ queryKey: queryKeys.broadcasts.all });
@@ -223,7 +223,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       void qc.invalidateQueries({ queryKey: queryKeys.escalations.all });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations.all });
       // Broadcast progress only arrives over the socket; mounted lists only (staff never mount them).
-      if (role === "admin") void qc.invalidateQueries({ queryKey: queryKeys.broadcasts.lists() });
+      if (role !== "employee") void qc.invalidateQueries({ queryKey: queryKeys.broadcasts.lists() });
     };
     const id = setInterval(tick, POLL_INTERVAL_MS);
     return () => clearInterval(id);

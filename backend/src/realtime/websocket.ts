@@ -124,7 +124,7 @@ function clientsOf(businessId: string, filter?: (c: ClientConnection) => boolean
   return out;
 }
 
-const isAdmin = (c: ClientConnection) => c.user.role === "admin";
+const isAdmin = (c: ClientConnection) => c.user.role !== "employee";
 
 function revoke(client: ClientConnection, topic: string, conversationId: string): void {
   client.subscriptions.delete(topic);
@@ -152,7 +152,7 @@ async function deliverMessageNew(env: Extract<RealtimeEnvelope, { kind: "message
 
   // Staff: only the per-conversation topic, re-authorized at emit time so a
   // resolve or reassign since they subscribed cuts them off.
-  const staff = clientsOf(env.businessId, (c) => c.user.role === "staff" && c.subscriptions.has(topic));
+  const staff = clientsOf(env.businessId, (c) => c.user.role === "employee" && c.subscriptions.has(topic));
   if (staff.length === 0) return;
   const access = await conversationStaffAccess(env.businessId, env.conversationId);
   for (const c of staff) {
@@ -164,7 +164,7 @@ async function deliverMessageNew(env: Extract<RealtimeEnvelope, { kind: "message
 
 async function recheckAccess(env: Extract<RealtimeEnvelope, { kind: "access:changed" }>): Promise<void> {
   const topic = messageTopic(env.conversationId);
-  const staff = clientsOf(env.businessId, (c) => c.user.role === "staff" && c.subscriptions.has(topic));
+  const staff = clientsOf(env.businessId, (c) => c.user.role === "employee" && c.subscriptions.has(topic));
   if (staff.length === 0) return;
   const access = await conversationStaffAccess(env.businessId, env.conversationId);
   for (const c of staff) {
@@ -194,7 +194,7 @@ export async function deliverLocal(env: RealtimeEnvelope): Promise<void> {
       const targets = new Set([assignedToUserId, env.previousAssigneeId].filter((id): id is string => Boolean(id)));
       for (const userId of targets) {
         const event = `escalation:assigned:${userId}`;
-        for (const c of clientsOf(env.businessId, (x) => x.user.sub === userId && x.user.role === "staff")) {
+        for (const c of clientsOf(env.businessId, (x) => x.user.sub === userId && x.user.role === "employee")) {
           send(c, event, env.payload);
         }
       }
@@ -290,7 +290,7 @@ async function handleFrame(client: ClientConnection, raw: Buffer | string): Prom
   }
 
   const conversationId = event.slice(MESSAGE_TOPIC_PREFIX.length);
-  if (client.user.role !== "admin") {
+  if (client.user.role === "employee") {
     const allowed = await staffCanAccessConversation(client.user.businessId, client.user.sub, conversationId);
     if (!allowed) {
       logger.warn({ userId: client.user.sub, conversationId }, "Staff forbidden from subscribing to conversation");

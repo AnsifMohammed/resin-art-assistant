@@ -17,12 +17,13 @@ export function formatRupees(amount: number | string | null | undefined): string
 
 /** One-line explanation of each segment rule (backend/src/lib/segments.ts). */
 export const SEGMENT_DESCRIPTIONS: Record<Segment, string> = {
-  all: "Every customer",
-  favourites: "Starred customers",
+  all: "Every candidate",
+  favourites: "Starred candidates",
   priority: "Marked as priority",
-  previous_buyers: "At least 1 order",
-  repeat_buyers: "2 or more orders",
-  new: "Joined in the last 14 days",
-  never_ordered: "No orders yet",
-  inactive: "Last order over 90 days ago",
+  new: "New incoming leads",
+  screened: "AI or HR screened",
+  shortlisted: "Shortlisted for roles",
+  interview: "Interview scheduled or ongoing",
+  placed: "Offer accepted / placed",
+  rejected: "Not selected / closed",
 };

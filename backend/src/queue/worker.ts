@@ -14,6 +14,7 @@ import { sendBroadcastJob, type SendBroadcastParams } from "./jobs/sendBroadcast
 import { checkAndSendReminders } from "./jobs/sendReminder.ts";
 import { processIgCommentJob, type ProcessIgCommentParams } from "./jobs/processIgComment.ts";
 import { runPeriodicDigest } from "./jobs/periodicDigest.ts";
+import { checkOverdueTasks } from "./jobs/overdueTasks.ts";
 
 export async function startWorkers(): Promise<void> {
   const queue = await initQueue();
@@ -96,6 +97,12 @@ export async function startWorkers(): Promise<void> {
     await boss.schedule(QUEUES.periodicDigest, "0 */4 * * *");
     await boss.work(QUEUES.periodicDigest, async () => {
       await runPeriodicDigest(4);
+    });
+
+    // 7. Overdue daily tasks checker (every 30 minutes)
+    await boss.schedule(QUEUES.overdueTasks, "*/30 * * * *");
+    await boss.work(QUEUES.overdueTasks, async () => {
+      await checkOverdueTasks();
     });
 
     logger.info("All pg-boss background workers registered");

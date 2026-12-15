@@ -15,9 +15,9 @@ import {
 } from "../db/schema.ts";
 import { isBroadcastableTemplate, missingBroadcastVariables } from "../lib/broadcasts.ts";
 import { AppError } from "../lib/errors.ts";
-import type { Segment } from "../lib/segments.ts";
+import { SEGMENTS, type Segment } from "../lib/segments.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireTeamLeadOrAbove as requireAdmin } from "../middleware/requireTeamLeadOrAbove.ts";
 import { enqueueSendBroadcast } from "../queue/enqueueBroadcast.ts";
 import { countAudience } from "../services/audience.ts";
 import { broadcastStats, emitBroadcastProgress, emptyStats } from "../services/broadcastProgress.ts";
@@ -37,7 +37,7 @@ const filtersSchema = z.strictObject({
 const broadcastFields = {
   name: z.string().trim().min(1).max(100),
   templateId: z.string().min(1),
-  segment: z.enum(broadcastSegmentEnum.enumValues),
+  segment: z.enum(SEGMENTS),
   filters: filtersSchema,
   variables: z.record(z.string(), z.string().max(1000)).refine(v => Object.keys(v).length <= 50, { message: "Variables cannot exceed 50 keys" }),
   scheduledAt: z.iso.datetime({ offset: true }).nullable(),
@@ -75,7 +75,7 @@ const detailQuerySchema = z.object({
 });
 
 const audienceQuerySchema = z.object({
-  segment: z.enum(broadcastSegmentEnum.enumValues).default("all"),
+  segment: z.enum(SEGMENTS).default("all"),
   city: z.string().trim().max(80).optional().transform((v) => v || undefined),
   language: z.string().trim().max(40).optional().transform((v) => v || undefined),
   excludeComplaints: z
@@ -157,7 +157,7 @@ async function validateSpec(businessId: string, spec: BroadcastSpec): Promise<nu
 
   const count = await countAudience({ businessId, segment: spec.segment, filters: spec.filters });
   if (count < 1) {
-    throw new AppError(400, "No WhatsApp customers match this audience", "EMPTY_AUDIENCE");
+    throw new AppError(400, "No WhatsApp candidates match this audience", "EMPTY_AUDIENCE");
   }
   if (count > config.BROADCAST_MAX_RECIPIENTS) {
     throw new AppError(
@@ -370,7 +370,7 @@ export const broadcastRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
     const spec: BroadcastSpec = {
       templateId: input.templateId ?? existing.templateId,
-      segment: input.segment ?? existing.segment,
+      segment: (input.segment ?? existing.segment) as Segment,
       filters: input.filters !== undefined ? cleanFilters(input.filters) : (existing.filters ?? {}),
       variables: input.variables ?? existing.variables ?? {},
     };

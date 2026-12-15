@@ -15,33 +15,31 @@ export const AUTO_FILLED_VARIABLES = ["customerName"] as const;
 
 /** Variables offered as quick-insert pills in the template editor. */
 export const COMMON_TEMPLATE_VARIABLES = [
-  "CustomerName",
-  "OrderNumber",
-  "ProductName",
-  "ProductionStartDate",
-  "ExpectedCompletionDate",
-  "ProductionDays",
-  "RemainingDays",
-  "CurrentStatus",
+  "CandidateName",
+  "JobTitle",
+  "CompanyName",
+  "InterviewDate",
+  "InterviewTime",
+  "InterviewLocation",
+  "InterviewLink",
+  "RecruiterName",
+  "Department",
+  "Salary",
+  "JoiningDate",
+  "FeedbackDeadline",
+  "ApplicationId",
   "customerName",
-  "product",
-  "amount",
-  "trackingId",
-  "deliveryDate",
-  "advanceAmount",
-  "balanceAmount",
-  "eventName",
-  "leadTime",
-  "offerEndDate",
 ] as const;
 
 const CATEGORY_LABEL_MAP: Record<string, string> = {
-  delivery: "Delivery",
-  festive: "Festive",
-  custom_order: "Custom order",
-  payment: "Payment",
+  screening: "Screening",
+  interview: "Interview",
+  offer: "Offer & Onboarding",
+  rejection: "Rejection",
+  follow_up: "Follow-up",
   general: "General",
-  production_progress: "Production Progress",
+  attendance: "Attendance",
+  task: "Task Notification",
 };
 
 export function categoryLabel(category: string): string {

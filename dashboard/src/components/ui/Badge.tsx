@@ -12,15 +12,17 @@ const stateColors: Record<ConvState, string> = {
 };
 
 const roleColors: Record<Role, string> = {
-  admin: "bg-primary-soft text-primary-text border-primary/25",
-  staff: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20",
+  super_admin: "bg-primary-soft text-primary-text border-primary/25",
+  hr_manager: "bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/20",
+  team_lead: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20",
+  employee: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20",
 };
 
 const tagColors: Record<ConvTag, string> = {
-  new_lead: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20",
-  custom_order: "bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/20",
-  payment_pending: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
-  order_confirmed: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20",
+  new_enquiry: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20",
+  screening: "bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/20",
+  interview_scheduled: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+  offer_sent: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20",
   follow_up: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20",
 };
 
@@ -53,5 +55,5 @@ export function TagBadge({ tag, className }: { tag: ConvTag; className?: string 
 }
 
 export function RoleBadge({ role, className }: { role: Role; className?: string }) {
-  return <Badge className={cn(roleColors[role], className)}>{role === "admin" ? "Admin" : "Staff"}</Badge>;
+  return <Badge className={cn(roleColors[role], className)}>{humanize(role)}</Badge>;
 }

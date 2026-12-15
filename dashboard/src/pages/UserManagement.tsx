@@ -16,7 +16,7 @@ import { useAuth } from "../hooks/useAuth.ts";
 import { Avatar } from "../components/shared/Avatar.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
-import { formatRelative } from "../lib/format.ts";
+import { formatRelative, humanize } from "../lib/format.ts";
 import { generatePassword } from "../lib/password.ts";
 import { isApiError } from "../api/client.ts";
 import type { StaffUser } from "../types/index.ts";
@@ -53,6 +53,7 @@ export default function UserManagement() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [selectedRole, setSelectedRole] = useState<"hr_manager" | "team_lead" | "employee">("employee");
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -113,6 +114,7 @@ export default function UserManagement() {
     setName("");
     setEmail("");
     setPassword(generatePassword());
+    setSelectedRole("employee");
     setShowPassword(false);
     setFormError(null);
     setEmailError(null);
@@ -141,7 +143,7 @@ export default function UserManagement() {
     }
 
     createUserMutation.mutate(
-      { name: trimmedName, email: trimmedEmail, password },
+      { name: trimmedName, email: trimmedEmail, password, role: selectedRole },
       {
         onSuccess: (res) => {
           setIsAddModalOpen(false);
@@ -195,7 +197,9 @@ export default function UserManagement() {
             <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Administrator (Pinned)</span>
           </div>
-          <span className="text-[11px] text-text-muted font-medium">Owner account</span>
+          <span className="text-[11px] text-text-muted font-medium">
+            {currentUser?.role ? humanize(currentUser.role) : "Administrator"}
+          </span>
         </div>
 
         <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface hover:bg-surface-muted/20 transition-colors">
@@ -210,7 +214,7 @@ export default function UserManagement() {
                   You
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
-                  Admin
+                  {currentUser?.role ? humanize(currentUser.role) : "Admin"}
                 </span>
               </div>
               {currentUser?.email && (
@@ -238,7 +242,7 @@ export default function UserManagement() {
             </span>
           </h2>
           <span className="text-xs text-text-muted">
-            Staff can view and reply to escalations only
+            Role-scoped access for HR, leads, inbox, tasks & attendance
           </span>
         </div>
 
@@ -306,7 +310,7 @@ export default function UserManagement() {
                       </td>
                       <td className="px-4 py-3">
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
-                          Staff
+                          {humanize(staff.role)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-text-muted text-sm tabular-nums">
@@ -361,7 +365,7 @@ export default function UserManagement() {
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20 shrink-0">
-                      Staff
+                      {humanize(staff.role)}
                     </span>
                   </div>
 
@@ -470,7 +474,7 @@ export default function UserManagement() {
                     setEmail(e.target.value);
                     if (emailError) setEmailError(null);
                   }}
-                  placeholder="priya@asharesins.com"
+                  placeholder="recruiter@knowvya.com"
                   className={`w-full px-3 py-2 text-sm rounded-lg bg-surface-muted border text-text focus:outline-none focus:ring-2 focus:ring-primary/40 transition ${
                     emailError ? "border-red-500 focus:border-red-500" : "border-border focus:border-primary"
                   }`}
@@ -478,6 +482,29 @@ export default function UserManagement() {
                 {emailError && (
                   <p className="text-xs text-red-600 dark:text-red-400 mt-1">{emailError}</p>
                 )}
+              </div>
+
+              {/* Role Selector */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-text">
+                  Role <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={selectedRole}
+                  onChange={(e) =>
+                    setSelectedRole(e.target.value as "hr_manager" | "team_lead" | "employee")
+                  }
+                  disabled={currentUser?.role === "hr_manager"}
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-surface-muted border border-border text-text focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-70"
+                >
+                  <option value="employee">Employee</option>
+                  {currentUser?.role === "super_admin" && (
+                    <>
+                      <option value="team_lead">Team Lead</option>
+                      <option value="hr_manager">HR Manager</option>
+                    </>
+                  )}
+                </select>
               </div>
 
               {/* Password with Generate button & Strength meter */}
@@ -542,8 +569,9 @@ export default function UserManagement() {
               <div className="p-3 rounded-lg bg-surface-muted border border-border text-xs text-text-muted flex items-start gap-2">
                 <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <span>
-                  Share these credentials with your staff member. They will sign in at{" "}
-                  <code className="text-text font-mono text-[11px]">/login</code> with the staff role.
+                  Share these credentials with your team member. They will sign in at{" "}
+                  <code className="text-text font-mono text-[11px]">/login</code> with the{" "}
+                  <strong>{humanize(selectedRole)}</strong> role.
                 </span>
               </div>
 

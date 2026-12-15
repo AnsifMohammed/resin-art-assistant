@@ -7,7 +7,15 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { getCustomer, getCustomerOrders, listCustomers, updateCustomer } from "../api/customers.ts";
+import {
+  createCustomer,
+  getCustomer,
+  getCustomerOrders,
+  importCustomers,
+  listCustomers,
+  updateCustomer,
+  type CreateLeadRequest,
+} from "../api/customers.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
 import type {
   CustomerListItem,
@@ -153,5 +161,25 @@ export function useUpdateCustomer() {
         qc.invalidateQueries({ queryKey: queryKeys.customers.all }),
         qc.invalidateQueries({ queryKey: queryKeys.broadcasts.audienceAll() }),
       ]),
+  });
+}
+
+export function useCreateCustomer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateLeadRequest) => createCustomer(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.all });
+    },
+  });
+}
+
+export function useImportCustomers() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (leads: CreateLeadRequest[]) => importCustomers(leads),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.all });
+    },
   });
 }

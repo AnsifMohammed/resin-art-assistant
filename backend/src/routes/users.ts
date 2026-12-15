@@ -1,13 +1,15 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import argon2 from "argon2";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { db } from "../db/index.ts";
 import { auditLog, users } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireHROrAbove } from "../middleware/requireHROrAbove.ts";
+import { requireSuperAdmin } from "../middleware/requireSuperAdmin.ts";
+import { requireTeamLeadOrAbove } from "../middleware/requireTeamLeadOrAbove.ts";
 import { invalidateUserStatus } from "../lib/userStatus.ts";
 import { disconnectUserEverywhere } from "../realtime/events.ts";
 import { sendStaffWelcome } from "../services/email.ts";
@@ -31,6 +33,7 @@ const createUserSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(8, "Password must be at least 8 characters"),
+  role: z.enum(["hr_manager", "team_lead", "employee"]).default("employee"),
 });
 
 const updateUserSchema = z.object({
@@ -41,7 +44,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /users - List staff members only (never admins)
   app.get(
     "/users",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireTeamLeadOrAbove] },
     async (request) => {
       const staffList = await db
         .select({
@@ -57,7 +60,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         .where(
           and(
             eq(users.businessId, request.user.businessId),
-            eq(users.role, "staff"),
+            ne(users.role, "super_admin"),
           ),
         )
         .orderBy(desc(users.createdAt));
@@ -66,17 +69,20 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // POST /users - Create new staff user (returns 201)
+  // POST /users - Create new team user (Super Admin can create any role; HR Manager can create employees only)
   app.post(
     "/users",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireHROrAbove] },
     async (request, reply) => {
       const parsed = createUserSchema.safeParse(request.body);
       if (!parsed.success) {
-        throw new AppError(400, "Invalid staff user payload", "VALIDATION_ERROR");
+        throw new AppError(400, "Invalid user payload", "VALIDATION_ERROR");
       }
 
-      const { name, email, password } = parsed.data;
+      const { name, email, password, role } = parsed.data;
+      if (request.user.role === "hr_manager" && role !== "employee") {
+        throw new AppError(403, "HR Managers can only create employee accounts", "FORBIDDEN");
+      }
       const normalizedEmail = email.toLowerCase().trim();
       const businessId = request.user.businessId;
 
@@ -99,7 +105,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           name,
           email: normalizedEmail,
           passwordHash,
-          role: "staff",
+          role,
           active: true,
         })
         .returning();
@@ -127,7 +133,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         details: {
           name: newUser.name,
           email: newUser.email,
-          role: "staff",
+          role: newUser.role,
         },
       });
 
@@ -135,10 +141,10 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // PATCH /users/:id - Deactivate or reactivate staff
+  // PATCH /users/:id - Deactivate or reactivate user (Super Admin only)
   app.patch<{ Params: { id: string } }>(
     "/users/:id",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireSuperAdmin] },
     async (request) => {
       const { id } = request.params;
       const businessId = request.user.businessId;
@@ -164,8 +170,8 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         throw new AppError(404, "User not found", "NOT_FOUND");
       }
 
-      if (targetUser.role === "admin") {
-        throw new AppError(403, "Cannot modify an admin user", "FORBIDDEN");
+      if (targetUser.role === "super_admin") {
+        throw new AppError(403, "Cannot modify a super_admin user", "FORBIDDEN");
       }
 
       const [updated] = await db

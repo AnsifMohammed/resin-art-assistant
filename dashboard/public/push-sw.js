@@ -1,7 +1,7 @@
 /* Imported into the Workbox-generated service worker (vite.config.ts → workbox.importScripts).
  * Payload shape sent by backend/src/services/push.ts: { title, body, url }. */
 self.addEventListener("push", (event) => {
-  let data = { title: "Resin Art Assistant", body: "", url: "/escalations" };
+  let data = { title: "Knowvya", body: "", url: "/escalations" };
   try {
     if (event.data) data = Object.assign(data, event.data.json());
   } catch (_err) {

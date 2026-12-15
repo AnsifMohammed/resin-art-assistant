@@ -64,7 +64,7 @@ type ConvTag = (typeof convTagEnum.enumValues)[number];
 type ConvState = (typeof convStateEnum.enumValues)[number];
 type EscReason = (typeof escalationReasonEnum.enumValues)[number];
 type Intent =
-  | "price" | "delivery" | "care" | "custom_order"
+  | "price" | "delivery" | "care" | "screening"
   | "payment" | "complaint" | "refund" | "unknown" | "off_topic";
 type OrderStatus = "pending" | "confirmed" | "in_production" | "ready" | "dispatched" | "delivered" | "cancelled";
 type DeliveryStatus = "queued" | "sent" | "delivered" | "read" | "failed";
@@ -402,12 +402,12 @@ async function loadContext(): Promise<Ctx | null> {
     return null;
   }
 
-  const admin = userRows.find((u) => u.role === "admin" && u.active);
+  const admin = userRows.find((u) => (u.role === "super_admin" || u.role === "hr_manager") && u.active);
   if (!admin) {
     console.error(`No active admin user for business ${businessId}. Run \`npm run db:seed\` first.`);
     return null;
   }
-  const staffIds = userRows.filter((u) => u.role === "staff" && u.active).map((u) => u.id);
+  const staffIds = userRows.filter((u) => u.role === "employee" && u.active).map((u) => u.id);
 
   const prods: Product[] = productRows
     .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -619,20 +619,20 @@ function build(ctx: Ctx) {
 
     if (latestOrder?.items.some(([, , c]) => c) && chance(0.6)) {
       steps.push({ k: "c", text: askCustomName(p, ta) });
-      steps.push({ k: "ai", text: customNameReply(p), intent: "custom_order", facts: [`product:${p.slug}.price`, `product:${p.slug}.custom_options`], tag: "custom_order" });
+      steps.push({ k: "ai", text: customNameReply(p), intent: "screening", facts: [`product:${p.slug}.price`, `product:${p.slug}.custom_options`], tag: "screening" });
     } else if (p.slug === "keychain-set-3" && latestOrder && latestOrder.items[0]![1] >= 10) {
       const qty = latestOrder.items[0]![1];
       steps.push({ k: "c", text: `Need ${qty} keychain sets as Diwali return gifts for my office team. Any discount?` });
       steps.push({
         k: "ai",
         text: `Yes! 🪔 For 10 or more pieces we give 10% off, so ${qty} × ${rs(p.price)} comes to ${rs(qty * p.price * 0.9)}. It takes about ${p.lead + 2} days, so order this week to get them before Diwali.`,
-        intent: "custom_order",
+        intent: "screening",
         facts: ["custom_orders.bulk_discount", `product:${p.slug}.price`],
-        tag: "custom_order",
+        tag: "screening",
       });
     } else {
       steps.push({ k: "c", text: askPrice(p, ta) });
-      steps.push({ k: "ai", text: priceReply(p), intent: "price", facts: [`product:${p.slug}.price`, `product:${p.slug}.lead_time_days`], tag: "new_lead" });
+      steps.push({ k: "ai", text: priceReply(p), intent: "price", facts: [`product:${p.slug}.price`, `product:${p.slug}.lead_time_days`], tag: "new_enquiry" });
     }
     if (chance(0.75)) {
       steps.push({ k: "c", text: askDelivery(city, ta) });
@@ -646,7 +646,7 @@ function build(ctx: Ctx) {
       steps.push({ k: "c", text: askBeforeDiwali(ta) });
       steps.push({ k: "ai", text: diwaliReply(p, city), intent: "delivery", facts: [`product:${p.slug}.lead_time_days`, "delivery.zones"] });
     }
-    let tag: ConvTag = steps.some((s) => s.k === "ai" && s.tag === "custom_order") ? "custom_order" : chance(0.35) ? "follow_up" : "new_lead";
+    let tag: ConvTag = steps.some((s) => s.k === "ai" && s.tag === "screening") ? "screening" : chance(0.35) ? "follow_up" : "new_enquiry";
     if (latestPlan && latestOrder && latestOrder.status !== "cancelled") {
       const t = latestPlan.totals;
       // The "please book it" message lands a few minutes before the order was created.
@@ -658,11 +658,11 @@ function build(ctx: Ctx) {
       steps.push({
         k: "ai",
         text: `Lovely, thank you! 💛 Your total is ${rs(t.total)}. Please pay a 50% advance of ${rs(t.advance)} on GPay/UPI to confirm, and the balance before dispatch.`,
-        intent: "custom_order",
+        intent: "screening",
         facts: ["payment.advance_percent", "payment.methods"],
-        tag: "payment_pending",
+        tag: "interview_scheduled",
       });
-      tag = latestOrder.status === "pending" ? "payment_pending" : latestOrder.status === "delivered" ? "follow_up" : "order_confirmed";
+      tag = latestOrder.status === "pending" ? "interview_scheduled" : latestOrder.status === "delivered" ? "follow_up" : "offer_sent";
       const deliveredAt = latestPlan.when("delivered");
       if (deliveredAt) {
         // Thank-you message a few hours after delivery (gap measured from the AI reply ~1 min after the anchor).
@@ -692,7 +692,7 @@ function build(ctx: Ctx) {
     const keychain = P("keychain-set-3");
     const SORRY = "I'm so sorry about this. I've passed it to our team and someone will get back to you very shortly 🙏";
     switch (i) {
-      case 1: return { tag: "order_confirmed", steps: [
+      case 1: return { tag: "offer_sent", steps: [
         { k: "c", text: "Tray order status enna? Gold foil design" },
         { k: "ai", text: `Hi ${first}! Your ${tray.name} is being made right now ✨ We'll message you as soon as it's ready.`, intent: "delivery", facts: ["order.status"] },
         { k: "gap", hours: 24 },
@@ -700,27 +700,27 @@ function build(ctx: Ctx) {
         { k: "esc", reason: "always_escalate_phrase", intent: "delivery", draft: SORRY },
         { k: "c", text: "Hello? Please update", gapMin: 95 },
       ] };
-      case 6: return { tag: "custom_order", steps: [
+      case 6: return { tag: "screening", steps: [
         { k: "c", text: "Vanakkam. Do you make resin tables?" },
-        { k: "ai", text: "Vanakkam! 😊 We make coasters, trays, clocks, frames, keychains and bookmarks, and we customise all of them. Could you tell me what you have in mind?", intent: "custom_order", facts: ["products"] },
+        { k: "ai", text: "Vanakkam! 😊 We make coasters, trays, clocks, frames, keychains and bookmarks, and we customise all of them. Could you tell me what you have in mind?", intent: "screening", facts: ["products"] },
         { k: "c", text: "How much for a 6 feet resin dining table with river design? Teak wood" },
         { k: "esc", reason: "missing_facts", intent: "price", draft: "That sounds stunning! Let me check with our artist on a 6 ft table and get back to you with a quote.", missing: ["product:6ft river dining table.price", "lead_time"] },
       ] };
-      case 9: return { tag: "order_confirmed", steps: [
+      case 9: return { tag: "offer_sent", steps: [
         { k: "c", text: `Hi, I ordered a ${clock.name} 2 weeks back. Any update?` },
         { k: "ai", text: "Hi! Let me check on that for you.", intent: "delivery", facts: [] },
         { k: "c", text: "It's been 14 days and still no update. Very disappointed, this was for my parents' anniversary." },
         { k: "esc", reason: "intent_complaint", intent: "complaint", draft: SORRY, assign: true },
       ] };
-      case 17: return { tag: "new_lead", steps: [
+      case 17: return { tag: "new_enquiry", steps: [
         { k: "c", text: "Hi! Do you conduct resin art workshops for kids? Summer batch maybe" },
         { k: "esc", reason: "intent_unknown", intent: "unknown", draft: "Great question! Let me check with Saba and get back to you on workshops." },
       ] };
-      case 22: return { tag: "payment_pending", steps: [
+      case 22: return { tag: "interview_scheduled", steps: [
         { k: "c", text: `${clock.name} with dried flowers and family name, evlo?` },
-        { k: "ai", text: `Hi! 😊 The ${clock.name} is ${rs(clock.price)} with dried flowers and your family name. It takes about ${clock.lead + 2} days for a custom piece.`, intent: "custom_order", facts: [`product:${clock.slug}.price`, "custom_orders.lead_time_extra_days"], tag: "custom_order" },
+        { k: "ai", text: `Hi! 😊 The ${clock.name} is ${rs(clock.price)} with dried flowers and your family name. It takes about ${clock.lead + 2} days for a custom piece.`, intent: "screening", facts: [`product:${clock.slug}.price`, "custom_orders.lead_time_extra_days"], tag: "screening" },
         { k: "c", text: "Ok book pannunga" },
-        { k: "ai", text: `Lovely! 💛 Please pay a 50% advance of ${rs(roundTo10((clock.price + 60) / 2))} on GPay/UPI to confirm your slot.`, intent: "custom_order", facts: ["payment.advance_percent"], tag: "payment_pending" },
+        { k: "ai", text: `Lovely! 💛 Please pay a 50% advance of ${rs(roundTo10((clock.price + 60) / 2))} on GPay/UPI to confirm your slot.`, intent: "screening", facts: ["payment.advance_percent"], tag: "interview_scheduled" },
         { k: "c", text: "Sent money on GPay just now, screenshot attached. Please confirm", gapMin: 45 },
         { k: "esc", reason: "payment_claim", intent: "payment", draft: "Thank you! Our team will verify the payment and confirm shortly 🙏" },
       ] };
@@ -729,16 +729,16 @@ function build(ctx: Ctx) {
         { k: "c", text: "I want a refund for this, it was a gift", gapMin: 2 },
         { k: "esc", reason: "intent_refund", intent: "refund", draft: SORRY, assign: true },
       ] };
-      case 33: return { tag: "order_confirmed", steps: [
+      case 33: return { tag: "offer_sent", steps: [
         { k: "c", text: `Tracking says delivered but I have not received my ${tray.name}` },
         { k: "esc", reason: "always_escalate_phrase", intent: "delivery", draft: SORRY, assign: true },
         { k: "c", text: "Checked with security also, nothing came", gapMin: 30 },
       ] };
-      case 39: return { tag: "custom_order", steps: [
+      case 39: return { tag: "screening", steps: [
         { k: "c", text: `Hi! Price for the ${coaster.name}?` },
-        { k: "ai", text: priceReply(coaster), intent: "price", facts: [`product:${coaster.slug}.price`], tag: "new_lead" },
+        { k: "ai", text: priceReply(coaster), intent: "price", facts: [`product:${coaster.slug}.price`], tag: "new_enquiry" },
         { k: "c", text: "We need 50 sets with our company logo printed, for a client event on Friday. Can you do it? What's the price?" },
-        { k: "esc", reason: "missing_facts", intent: "custom_order", draft: "Let me check logo printing and the timeline with our team and get back to you today.", missing: ["logo printing", "rush lead time for 50 sets"] },
+        { k: "esc", reason: "missing_facts", intent: "screening", draft: "Let me check logo printing and the timeline with our team and get back to you today.", missing: ["logo printing", "rush lead time for 50 sets"] },
       ] };
       case 4: return { tag: "follow_up", steps: [
         { k: "c", text: "Clock vandhuduchu, but the colour is very different from the photo you sent. I asked for maroon, this looks brown" },
@@ -746,7 +746,7 @@ function build(ctx: Ctx) {
         { k: "h", who: "staff", text: `Hi ${first} ma'am, Priya from Saba Art here. Really sorry about this! Could you send a photo in daylight? If it's off we'll redo it at no cost.`, gapMin: 25 },
         { k: "c", text: "Sent the photo now. Please check", gapMin: 40 },
       ] };
-      case 25: return { tag: "payment_pending", steps: [
+      case 25: return { tag: "interview_scheduled", steps: [
         { k: "c", text: "Hi, has my clock been dispatched?" },
         { k: "ai", text: "Hi! Your order is dispatched 🚚 You'll get the tracking ID on this chat.", intent: "delivery", facts: ["order.status"] },
         { k: "c", text: "Also I already paid the balance on PhonePe yesterday. Why is it still showing pending?" },
@@ -754,23 +754,23 @@ function build(ctx: Ctx) {
         { k: "h", who: "staff", text: "Hi sir, I'm checking with our accounts team now. Could you share the PhonePe transaction ID?", gapMin: 35 },
         { k: "c", text: "T2610231845. Please update fast", gapMin: 20 },
       ] };
-      case 15: return { tag: "custom_order", steps: [
+      case 15: return { tag: "screening", steps: [
         { k: "c", text: `Hi, how much is the ${tray.name}?` },
-        { k: "ai", text: priceReply(tray), intent: "price", facts: [`product:${tray.slug}.price`], tag: "new_lead" },
+        { k: "ai", text: priceReply(tray), intent: "price", facts: [`product:${tray.slug}.price`], tag: "new_enquiry" },
         { k: "c", text: "Need 3 trays for my sister's housewarming in Chennai. Same design for all 3?" },
-        { k: "ai", text: `Yes, we can do matching designs! 3 × ${rs(tray.price)} = ${rs(3 * tray.price)}, plus ${rs(zone(city).charge)} shipping to ${city}.`, intent: "custom_order", facts: [`product:${tray.slug}.price`, "delivery.zones"], tag: "custom_order" },
+        { k: "ai", text: `Yes, we can do matching designs! 3 × ${rs(tray.price)} = ${rs(3 * tray.price)}, plus ${rs(zone(city).charge)} shipping to ${city}.`, intent: "screening", facts: [`product:${tray.slug}.price`, "delivery.zones"], tag: "screening" },
         { k: "h", who: "owner", text: `Hi ${first}! Saba here 😊 For 3 trays I can do ${rs(3 * tray.price - 300)} with free shipping. Shall I block the slot?`, gapMin: 18 },
         { k: "c", text: "Oh that's sweet, thank you! Yes please", gapMin: 12 },
         { k: "h", who: "owner", text: "Done! Will share colour options by evening ✨", gapMin: 8 },
       ] };
-      case 37: return { tag: "custom_order", steps: [
+      case 37: return { tag: "screening", steps: [
         { k: "c", text: "Hi! I run a wedding blog in Chennai. Do you preserve varmala flowers in resin?" },
-        { k: "ai", text: `Yes, we love doing these! 🌸 We preserve garland flowers in frames and clocks. The ${clock.name} with your flowers starts at ${rs(clock.price)}.`, intent: "custom_order", facts: [`product:${clock.slug}.price`], tag: "custom_order" },
+        { k: "ai", text: `Yes, we love doing these! 🌸 We preserve garland flowers in frames and clocks. The ${clock.name} with your flowers starts at ${rs(clock.price)}.`, intent: "screening", facts: [`product:${clock.slug}.price`], tag: "screening" },
         { k: "c", text: "Would love to collaborate on a feature. Could I speak to the owner?" },
         { k: "h", who: "owner", text: `Hi ${first}, this is Saba! Would love to collaborate 💛 Can we talk tomorrow at 11?`, gapMin: 40 },
         { k: "c", text: "Perfect, talk then!", gapMin: 25 },
       ] };
-      case 3: return { tag: "custom_order", steps: [
+      case 3: return { tag: "screening", steps: [
         { k: "c", text: "Resin name board for shop, 3 feet length, evlo aagum?" },
         { k: "esc", reason: "missing_facts", intent: "price", draft: "Let me check with our artist on a 3 ft shop board and come back with a quote.", missing: ["product:3ft shop name board.price"] },
         { k: "h", who: "owner", text: `Hi ${first}! A 3 ft shop board is ₹4,800 with your logo, 10 days to make. Want a mock-up?`, gapMin: 22 },
@@ -791,9 +791,9 @@ function build(ctx: Ctx) {
         { k: "c", text: "Thank you so much 🙏", gapMin: 30 },
         { k: "resolve", gapMin: 5 },
       ] };
-      case 31: return { tag: "order_confirmed", steps: [
+      case 31: return { tag: "offer_sent", steps: [
         { k: "c", text: `${keychain.name} rate?` },
-        { k: "ai", text: priceReply(keychain), intent: "price", facts: [`product:${keychain.slug}.price`], tag: "new_lead" },
+        { k: "ai", text: priceReply(keychain), intent: "price", facts: [`product:${keychain.slug}.price`], tag: "new_enquiry" },
         { k: "c", text: "Payment done via UPI, ref 4471 2290 1185. Please confirm" },
         { k: "esc", reason: "payment_claim", intent: "payment", draft: "Thank you! We'll verify the payment and confirm shortly.", assign: true },
         { k: "h", who: "staff", text: "Received, thank you! Your order is confirmed ✨", gapMin: 40 },
@@ -806,15 +806,15 @@ function build(ctx: Ctx) {
         { k: "c", text: "Ok fine, thanks", gapMin: 50 },
         { k: "resolve", gapMin: 10 },
       ] };
-      case 11: return { tag: "new_lead", steps: [
+      case 11: return { tag: "new_enquiry", steps: [
         { k: "c", text: askPrice(coaster, false) },
-        { k: "ai", text: priceReply(coaster), intent: "price", facts: [`product:${coaster.slug}.price`], tag: "new_lead" },
+        { k: "ai", text: priceReply(coaster), intent: "price", facts: [`product:${coaster.slug}.price`], tag: "new_enquiry" },
         { k: "pause" },
         { k: "c", text: "Can you do it in black and silver?", gapMin: 120 },
       ] };
-      case 34: return { tag: "custom_order", steps: [
+      case 34: return { tag: "screening", steps: [
         { k: "c", text: "Bro, do you sell resin art supplies? Pigments, moulds?" },
-        { k: "ai", text: "Hi! We only sell finished pieces right now, not supplies. But we can customise any of our products for you 😊", intent: "custom_order", facts: ["products"] },
+        { k: "ai", text: "Hi! We only sell finished pieces right now, not supplies. But we can customise any of our products for you 😊", intent: "screening", facts: ["products"] },
         { k: "pause" },
         { k: "c", text: "Ok. Can I visit your studio?", gapMin: 90 },
       ] };
@@ -835,7 +835,7 @@ function build(ctx: Ctx) {
       const p = pick(ctx.products);
       const early: Step[] = [
         { k: "c", text: askPrice(p, lang === "tamil") },
-        { k: "ai", text: priceReply(p), intent: "price", facts: [`product:${p.slug}.price`, `product:${p.slug}.lead_time_days`], tag: "new_lead" },
+        { k: "ai", text: priceReply(p), intent: "price", facts: [`product:${p.slug}.price`, `product:${p.slug}.lead_time_days`], tag: "new_enquiry" },
         { k: "gap", hours: int(20, 40) * 24 + between(-2, 2) },
       ];
       steps.unshift(...early);
@@ -1249,7 +1249,7 @@ function build(ctx: Ctx) {
   const mkTemplate = (name: string, metaName: string, body: string, createdDaysAgo: number) => {
     const at = istAt(createdDaysAgo, between(11, 17));
     const row: TemplateRow = {
-      id: sid(), businessId, name: tplName(name), category: "festive", channel: "whatsapp", body,
+      id: sid(), businessId, name: tplName(name), category: "interview", channel: "whatsapp", body,
       variables: extractVariables(body), isActive: true, metaTemplateName: metaName, metaStatus: "approved",
       createdByUserId: adminId, updatedByUserId: adminId, createdAt: D(at), updatedAt: D(at + 2 * DAY),
     };
@@ -1257,18 +1257,18 @@ function build(ctx: Ctx) {
     return row;
   };
   const tNavaratri = mkTemplate(
-    "Navaratri golu collection", "navaratri_golu_2026",
-    "Hi {customerName}, Navaratri vazhthukkal! 🌸 Our golu return-gift range starts at ₹{startingPrice}. Bulk orders of 10+ get 10% off. Want the price list?",
+    "Walk-in drive invitation", "walkin_drive_2026",
+    "Hi {CandidateName}, we're hosting a walk-in interview drive for {JobTitle} roles at {CompanyName} on {InterviewDate}. Venue: {InterviewLocation}. Please bring your updated resume!",
     34,
   );
   const tDiwali = mkTemplate(
-    "Diwali gift sets 2026", "diwali_gift_sets_2026",
-    "Hi {customerName}! 🪔 Our Diwali resin gift sets are here: coasters, trays and name keychains, handmade in Coimbatore. Order by {lastOrderDate} for delivery before Diwali ✨",
+    "Document submission reminder", "document_reminder_2026",
+    "Hi {CandidateName}! Please submit your pending documents for the {JobTitle} role by {FeedbackDeadline} so we can proceed with your application.",
     15,
   );
   const tXmas = mkTemplate(
-    "Christmas preview 2026", "christmas_preview_2026",
-    "Hi {customerName}, our handmade Christmas collection drops on {launchDate} 🎄 Favourites get first pick. Reply YES to get the catalogue early!",
+    "Joining day instructions", "joining_day_2026",
+    "Hi {CandidateName}, welcome to {CompanyName}! Your joining date is {JoiningDate}. Please report to {InterviewLocation} with your ID proof and signed offer letter.",
     3,
   );
 
@@ -1346,24 +1346,24 @@ function build(ctx: Ctx) {
 
   const b1Start = istAt(26, 11.2);
   mkBroadcast({
-    name: "Navaratri return gifts", template: tNavaratri, segment: "all", variables: { startingPrice: "380" },
+    name: "Walk-in drive invite", template: tNavaratri, segment: "all", variables: { JobTitle: "Sales Executive", CompanyName: "Knowvya", InterviewDate: "15 Nov", InterviewLocation: "Coimbatore office" },
     status: "sent", createdAt: b1Start - 40 * MIN, startedAt: b1Start,
     audience: waIdx.filter((i) => reachable(i, b1Start)),
   });
   const b2Start = istAt(6, 10.5);
   mkBroadcast({
-    name: "Diwali early bird (past buyers)", template: tDiwali, segment: "previous_buyers", variables: { lastOrderDate: "1 Nov" },
+    name: "Document reminder (past applicants)", template: tDiwali, segment: "previous_buyers", variables: { JobTitle: "Sales Executive", FeedbackDeadline: "1 Nov" },
     status: "sent", createdAt: b2Start - 25 * MIN, startedAt: b2Start,
     audience: waIdx.filter((i) => reachable(i, b2Start) && nonCancelledOrderTimes(i).some((t) => t < b2Start)),
   });
   const b3At = istAt(-6, 10);
   mkBroadcast({
-    name: "Diwali last call (Coimbatore)", template: tDiwali, segment: "all", filters: { city: "Coimbatore" },
-    variables: { lastOrderDate: "4 Nov" }, status: "scheduled", createdAt: past(istAt(0, 12)), scheduledAt: b3At,
+    name: "Document last call (Coimbatore)", template: tDiwali, segment: "all", filters: { city: "Coimbatore" },
+    variables: { JobTitle: "Sales Executive", FeedbackDeadline: "4 Nov" }, status: "scheduled", createdAt: past(istAt(0, 12)), scheduledAt: b3At,
     audience: waIdx.filter((i) => CUSTOMERS[i]![2] === "Coimbatore" && reachable(i, NOW)),
   });
   mkBroadcast({
-    name: "Christmas preview for favourites", template: tXmas, segment: "favourites", variables: { launchDate: "1 Dec" },
+    name: "Joining day instructions", template: tXmas, segment: "favourites", variables: { CompanyName: "Knowvya", JoiningDate: "1 Dec", InterviewLocation: "Coimbatore office" },
     status: "draft", createdAt: past(istAt(1, 16)), audience: [],
   });
 

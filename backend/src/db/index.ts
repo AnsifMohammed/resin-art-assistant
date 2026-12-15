@@ -14,14 +14,21 @@ import * as schema from "./schema.ts";
 // is Object.assign'd onto the tls.connect options as-is, so passing
 // `rejectUnauthorized: true` here is not overridden to false the way the
 // string values 'require' | 'allow' | 'prefer' are).
-const ssl = DATABASE_CA_CERT_PATH
+export const dbSsl = DATABASE_CA_CERT_PATH
   ? { ca: readFileSync(DATABASE_CA_CERT_PATH, "utf8"), rejectUnauthorized: true }
   : undefined;
 
 // postgres-js connects lazily on the first query, so importing this module
 // does not require a live database (the server can boot without one).
-// Kept small: Supabase's session pooler caps the whole project at 15 clients (all developers share it).
-export const sql = postgres(config.DATABASE_URL, { max: config.DB_POOL_MAX, ...(ssl ? { ssl } : {}) });
+// prepare: false is required for Supavisor transaction pooler (port 6543).
+export const sql = postgres(config.DATABASE_URL, {
+  max: config.DB_POOL_MAX,
+  prepare: false,
+  connect_timeout: 10,
+  idle_timeout: 20,
+  max_lifetime: 1800,
+  ...(dbSsl ? { ssl: dbSsl } : {}),
+});
 
 export const db = drizzle(sql, { schema });
 

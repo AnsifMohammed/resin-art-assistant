@@ -1005,7 +1005,7 @@ export const igCommentsRoutes: FastifyPluginAsync = async (app: FastifyInstance)
       }
 
       const sampleHandle = "sample_user";
-      const sampleCaption = "Handmade Resin Art Coasters & Clock Saba Art";
+      const sampleCaption = "Knowvya Hiring Drive — Full Stack, HR & Freshers Openings";
 
       const publicPreview = matchedRule.publicReplyText
         ? renderReplyText(matchedRule.publicReplyText, sampleHandle, sampleCaption)

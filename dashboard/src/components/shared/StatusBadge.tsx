@@ -96,9 +96,15 @@ export function OrderStatusBadge({ status }: { status: string }) {
   }
 }
 
-export function RoleBadge({ role }: { role: "admin" | "staff" }) {
-  if (role === "admin") {
-    return <StatusBadge label="Admin" tone="success" size="sm" />;
+export function RoleBadge({ role }: { role: string }) {
+  if (role === "super_admin" || role === "admin") {
+    return <StatusBadge label="Super Admin" tone="success" size="sm" />;
   }
-  return <StatusBadge label="Staff" tone="violet" size="sm" />;
+  if (role === "hr_manager") {
+    return <StatusBadge label="HR Manager" tone="teal" size="sm" />;
+  }
+  if (role === "team_lead") {
+    return <StatusBadge label="Team Lead" tone="warning" size="sm" />;
+  }
+  return <StatusBadge label="Employee" tone="violet" size="sm" />;
 }

@@ -5,7 +5,7 @@ import { db } from "../db/index.ts";
 import { auditLog, users } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
-import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { requireSuperAdmin } from "../middleware/requireSuperAdmin.ts";
 
 const auditLogQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -23,7 +23,7 @@ export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 export const auditLogRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get(
     "/audit-log",
-    { preHandler: [authenticate, requireAdmin] },
+    { preHandler: [authenticate, requireSuperAdmin] },
     async (request) => {
       const parsed = auditLogQuerySchema.safeParse(request.query);
       if (!parsed.success) {
