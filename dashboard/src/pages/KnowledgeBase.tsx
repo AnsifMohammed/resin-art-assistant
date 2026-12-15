@@ -1066,7 +1066,10 @@ export default function KnowledgeBase() {
       <ConfirmDialog
         isOpen={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
-        onConfirm={handleDiscard}
+        onConfirm={() => {
+          handleDiscard();
+          setConfirmDiscard(false);
+        }}
         title="Discard changes?"
         description="Your edits since the last save will be lost."
         confirmLabel="Discard"

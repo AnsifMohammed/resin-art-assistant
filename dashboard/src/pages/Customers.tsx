@@ -260,6 +260,7 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
   const orders = useCustomerOrders(initial.id);
   const actions = useCustomerActions();
   const [confirmOptOut, setConfirmOptOut] = useState(false);
+  const [confirmContactType, setConfirmContactType] = useState<"customer" | "lead" | null>(null);
   const c = detail.data ?? initial;
   const name = customerLabel(c);
 
@@ -329,6 +330,39 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
           <ProfileRow label="Last active">{lastActive(c)}</ProfileRow>
           <ProfileRow label="Customer since">
             <span title={formatDateTime(c.createdAt)}>{formatShortDate(c.createdAt)}</span>
+          </ProfileRow>
+          <ProfileRow label="Contact Type">
+            <div className="flex items-center gap-2">
+              <span
+                className={
+                  c.contactType === "customer"
+                    ? "rounded-md px-1.5 py-0.5 text-11 font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "rounded-md px-1.5 py-0.5 text-11 font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                }
+              >
+                {c.contactType === "customer" ? "Customer" : "Lead"}
+              </span>
+              {c.contactType === "lead" && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmContactType("customer")}
+                  disabled={actions.pending}
+                  className="cursor-pointer text-10 font-medium text-primary-text underline underline-offset-2 hover:text-primary-text/80 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Mark as Customer
+                </button>
+              )}
+              {c.contactType === "customer" && c.contactTypeOverride === "customer" && c.ordersCount === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmContactType("lead")}
+                  disabled={actions.pending}
+                  className="cursor-pointer text-10 font-medium text-text-muted underline underline-offset-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Revert to Lead
+                </button>
+              )}
+            </div>
           </ProfileRow>
         </dl>
 
@@ -429,11 +463,34 @@ function CustomerDetail({ initial, open, onClose }: { initial: CustomerListItem;
       <ConfirmDialog
         isOpen={confirmOptOut}
         onClose={() => setConfirmOptOut(false)}
-        onConfirm={() => actions.save(c, { optedOut: true }, "Customer opted out")}
+        onConfirm={() => {
+          actions.save(c, { optedOut: true }, "Customer opted out");
+          setConfirmOptOut(false);
+        }}
         title="Opt out of broadcasts?"
         description={`${name} won't receive broadcasts. They can re-subscribe by replying START.`}
         confirmLabel="Opt out"
         tone="warning"
+      />
+      <ConfirmDialog
+        isOpen={confirmContactType !== null}
+        onClose={() => setConfirmContactType(null)}
+        onConfirm={() => {
+          if (confirmContactType === "customer") {
+            actions.save(c, { contactTypeOverride: "customer" }, "Marked as customer");
+          } else {
+            actions.save(c, { contactTypeOverride: null }, "Reverted to lead");
+          }
+          setConfirmContactType(null);
+        }}
+        title={confirmContactType === "customer" ? "Mark as Customer?" : "Revert to Lead?"}
+        description={
+          confirmContactType === "customer"
+            ? `This will mark ${name} as a customer, even without any orders.`
+            : `This will revert ${name} back to a lead.`
+        }
+        confirmLabel={confirmContactType === "customer" ? "Mark as Customer" : "Revert to Lead"}
+        tone={confirmContactType === "customer" ? "primary" : "warning"}
       />
     </>
   );
@@ -457,7 +514,7 @@ function TableSegmentChips({ customer }: { customer: CustomerListItem }) {
   if (customer.optedOut) chips.push("opted_out");
   const isVip = customer.totalSpend >= 5000;
 
-  if (chips.length === 0 && !isVip) return <span className="text-text-muted">—</span>;
+  if (chips.length === 0 && !isVip) return null;
   const visible = chips.slice(0, 2);
   const hidden = chips.slice(2);
   return (

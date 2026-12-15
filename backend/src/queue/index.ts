@@ -98,6 +98,7 @@ export async function initQueue(): Promise<PgBoss | null> {
       retryBackoff: true,
       expireInSeconds: 120,
     });
+    await boss.createQueue(QUEUES.periodicDigest);
 
     running = true;
     logger.info("pg-boss background job queue initialized");

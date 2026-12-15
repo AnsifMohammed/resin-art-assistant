@@ -250,7 +250,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
 
       const enrichedConversations = items.map((item) => {
         const ordersCount = Number((item as any).ordersCount ?? 0);
-        const contactType = ordersCount > 0 ? ("customer" as const) : ("lead" as const);
+        const contactType = item.customer.contactTypeOverride === "customer" || ordersCount > 0 ? ("customer" as const) : ("lead" as const);
         const isEnded = item.conversation.state === "paused" || item.conversation.tag === "order_confirmed";
         const needsFollowUp =
           item.conversation.tag === "follow_up" ||
@@ -579,7 +579,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
 
       await db.insert(auditLog).values({
         businessId,
-        actorId: request.user.userId,
+        actorId: request.user.sub,
         actorType: request.user.role,
         action: "conversation_tagged",
         conversationId: id,

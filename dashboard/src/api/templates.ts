@@ -36,3 +36,11 @@ export const fetchTemplateCategories = (signal?: AbortSignal) =>
 
 export const deleteTemplateCategory = (category: string) =>
   api.delete<{ ok: boolean }>(`/templates/categories/${encodeURIComponent(category)}`);
+
+/** POST /templates/sync (admin only) — pull template status/names from Meta and update local rows. */
+export const syncTemplatesFromMeta = () =>
+  api.post<{ synced: number; updated: number; metaTemplates: number }>("/templates/sync");
+
+/** POST /templates/:id/submit-to-meta (admin only) — submit a local template to Meta for review. */
+export const submitTemplateToMeta = (id: string, opts: { category?: string; language?: string } = {}) =>
+  api.post<{ metaId: string; metaName: string; status: string }>(`/templates/${enc(id)}/submit-to-meta`, opts);

@@ -826,7 +826,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const deliveryCharge = data.fulfillmentType === "pickup" ? 0 : (data.deliveryCharge ?? 0);
       const discountAmount = data.discountAmount ?? 0;
       const baseTotal = Math.max(0, subtotal + deliveryCharge - discountAmount);
-      const effectiveGstRate = data.invoiceType === "gst" ? (data.gstRate || 18) : 0;
+      const effectiveGstRate = data.invoiceType === "gst" ? (data.gstRate ?? 18) : 0;
       const gstAmount = effectiveGstRate > 0 ? Math.round((baseTotal * effectiveGstRate) / 100 * 100) / 100 : 0;
       const totalAmount = baseTotal + gstAmount;
 
@@ -1035,17 +1035,25 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           (sum, it) => sum + it.quantity * it.unitPrice,
           0
         );
-        const delCharge = data.deliveryCharge ?? Number(existing.deliveryCharge);
-        const discAmount = data.discountAmount ?? Number(existing.discountAmount);
-        const totalAmount = Math.max(0, subtotal + delCharge - discAmount);
-
         updateData.subtotal = subtotal.toFixed(2);
-        updateData.totalAmount = totalAmount.toFixed(2);
-      } else if (data.deliveryCharge !== undefined || data.discountAmount !== undefined) {
-        const subtotal = Number(existing.subtotal);
-        const delCharge = data.deliveryCharge ?? Number(existing.deliveryCharge);
+      }
+
+      // Recompute totals whenever items, delivery, discount, fulfillment, invoice type, or GST rate change
+      const needsRecompute = data.items || data.deliveryCharge !== undefined || data.discountAmount !== undefined
+        || data.fulfillmentType !== undefined || data.invoiceType !== undefined || data.gstRate !== undefined;
+      if (needsRecompute) {
+        const subtotal = updateData.subtotal !== undefined ? Number(updateData.subtotal) : Number(existing.subtotal);
+        const fulfillment = data.fulfillmentType ?? existing.fulfillmentType ?? "delivery";
+        const delCharge = fulfillment === "pickup" ? 0 : (data.deliveryCharge ?? Number(existing.deliveryCharge));
         const discAmount = data.discountAmount ?? Number(existing.discountAmount);
-        updateData.totalAmount = Math.max(0, subtotal + delCharge - discAmount).toFixed(2);
+        const baseTotal = Math.max(0, subtotal + delCharge - discAmount);
+        const invoiceType = data.invoiceType ?? existing.invoiceType ?? "normal";
+        const gstRate = invoiceType === "gst" ? (data.gstRate ?? existing.gstRate ?? 18) : 0;
+        const gstAmount = gstRate > 0 ? Math.round((baseTotal * gstRate) / 100 * 100) / 100 : 0;
+        updateData.deliveryCharge = delCharge.toFixed(2);
+        updateData.gstRate = gstRate;
+        updateData.gstAmount = gstAmount.toFixed(2);
+        updateData.totalAmount = (baseTotal + gstAmount).toFixed(2);
       }
 
       const [updatedOrder] = await db

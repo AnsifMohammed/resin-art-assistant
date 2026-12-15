@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, eq, inArray, ne, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { config } from "../config.ts";
 import { db } from "../db/index.ts";
 import {
   auditLog,
@@ -13,6 +14,7 @@ const DEFAULT_CATEGORIES = [
   "delivery", "festive", "custom_order", "payment", "general", "production_progress", "order", "enquiry",
 ] as const;
 import { AppError } from "../lib/errors.ts";
+import { fetchMetaTemplates, submitTemplateToMeta } from "../services/meta/whatsapp.ts";
 import { extractVariables, templateMaxLength } from "../lib/templates.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
@@ -442,6 +444,111 @@ export const templateRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
 
       await audit(request, "template_duplicated", created);
       return reply.status(201).send({ template: toTemplate(created) });
+    },
+  );
+
+  // POST /templates/sync - Pull template approval statuses from Meta (admin only)
+  app.post<{ Reply: { synced: number; updated: number; metaTemplates: number } }>(
+    "/templates/sync",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const user = request.user;
+      const wabaId = config.WHATSAPP_BUSINESS_ACCOUNT_ID;
+      const token = config.WHATSAPP_TOKEN;
+
+      if (!wabaId || !token) {
+        throw new AppError(400, "WhatsApp Business Account ID or token not configured", "WHATSAPP_NOT_CONFIGURED");
+      }
+
+      const metaTemplates = await fetchMetaTemplates(wabaId, token);
+
+      const localTemplates = await db
+        .select()
+        .from(messageTemplates)
+        .where(eq(messageTemplates.businessId, user.businessId));
+
+      let updated = 0;
+      for (const local of localTemplates) {
+        if (!local.metaTemplateName) continue;
+        const meta = metaTemplates.find((m) => m.name === local.metaTemplateName);
+        if (!meta) continue;
+
+        const newStatus =
+          meta.status === "APPROVED" ? "approved"
+          : meta.status === "PENDING" ? "pending"
+          : meta.status === "REJECTED" ? "rejected"
+          : local.metaStatus;
+
+        if (newStatus !== local.metaStatus) {
+          await db
+            .update(messageTemplates)
+            .set({ metaStatus: newStatus, updatedByUserId: user.sub })
+            .where(eq(messageTemplates.id, local.id));
+          updated++;
+        }
+      }
+
+      return {
+        synced: localTemplates.filter((t) => t.metaTemplateName).length,
+        updated,
+        metaTemplates: metaTemplates.length,
+      };
+    },
+  );
+
+  // POST /templates/:id/submit-to-meta - Submit a template to Meta for approval (admin only)
+  app.post<{ Params: { id: string }; Body: { category?: string; language?: string } }>(
+    "/templates/:id/submit-to-meta",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const user = request.user;
+      const { id } = request.params;
+      const { category = "UTILITY", language = "en" } = request.body ?? {};
+
+      const wabaId = config.WHATSAPP_BUSINESS_ACCOUNT_ID;
+      const token = config.WHATSAPP_TOKEN;
+
+      if (!wabaId || !token) {
+        throw new AppError(400, "WhatsApp Business Account ID or token not configured", "WHATSAPP_NOT_CONFIGURED");
+      }
+
+      const [template] = await db
+        .select()
+        .from(messageTemplates)
+        .where(and(eq(messageTemplates.id, id), eq(messageTemplates.businessId, user.businessId)));
+
+      if (!template) throw new AppError(404, "Template not found", "NOT_FOUND");
+
+      // Meta-safe name: lowercase letters, digits and underscores
+      const metaName =
+        template.metaTemplateName ||
+        template.name.toLowerCase().replace(/[^a-z0-9]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+
+      // Replace {variable} placeholders with {{1}}, {{2}}, ... for Meta format
+      let varIndex = 0;
+      const metaBody = template.body.replace(/\{(\w+)\}/g, () => `{{${++varIndex}}}`);
+
+      const result = await submitTemplateToMeta(wabaId, token, {
+        name: metaName,
+        category: category.toUpperCase() as "MARKETING" | "UTILITY" | "AUTHENTICATION",
+        language,
+        body: metaBody,
+      });
+
+      await db
+        .update(messageTemplates)
+        .set({
+          metaTemplateName: metaName,
+          metaStatus: "pending",
+          updatedByUserId: user.sub,
+        })
+        .where(eq(messageTemplates.id, id));
+
+      return {
+        metaId: result.id,
+        metaName,
+        status: result.status ?? "PENDING",
+      };
     },
   );
 };

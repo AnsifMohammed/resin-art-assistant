@@ -2672,7 +2672,10 @@ export default function IGCommentsPage() {
       <ConfirmDialog
         isOpen={Boolean(ruleToDelete)}
         onClose={() => setRuleToDelete(null)}
-        onConfirm={handleDeleteRuleConfirm}
+        onConfirm={() => {
+          handleDeleteRuleConfirm();
+          setRuleToDelete(null);
+        }}
         title="Delete Auto-Reply Rule"
         description={`Are you sure you want to delete the rule "${ruleToDelete?.name}"? Comments will no longer match this rule.`}
         confirmLabel="Delete Rule"

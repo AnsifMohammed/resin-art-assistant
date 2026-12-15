@@ -55,6 +55,7 @@ const patchSchema = z.strictObject({
   isFavourite: z.boolean(),
   isPriority: z.boolean(),
   optedOut: z.boolean(),
+  contactTypeOverride: z.enum(["customer"]).nullable(),
 }).partial();
 
 function parseOrThrow<T extends z.ZodType>(schema: T, data: unknown, message: string): z.infer<T> {
@@ -136,7 +137,7 @@ export function toCustomerItem(row: ItemRow, now: Date = new Date()) {
     conversationState: row.conversationState ?? null,
     lastMessageAt: row.lastMessageAt ?? null,
     ordersCount,
-    contactType: ordersCount > 0 ? ("customer" as const) : ("lead" as const),
+    contactType: c.contactTypeOverride === "customer" || ordersCount > 0 ? ("customer" as const) : ("lead" as const),
     totalSpend: Number(row.totalSpend ?? 0),
     lastOrderAt,
     segments: segmentsFor(
@@ -268,7 +269,7 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
 
       const set: Partial<CustomerRow> = {};
       const changed: string[] = [];
-      for (const key of ["name", "city", "notes", "isFavourite", "isPriority"] as const) {
+      for (const key of ["name", "city", "notes", "isFavourite", "isPriority", "contactTypeOverride"] as const) {
         const value = input[key];
         if (value === undefined || value === existing[key]) continue;
         (set as Record<string, unknown>)[key] = value;

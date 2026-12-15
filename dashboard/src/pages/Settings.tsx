@@ -16,11 +16,13 @@ import {
   ChevronDown,
   Info,
   RefreshCw,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "../context/ThemeContext.tsx";
 import { InstagramIcon } from "../components/shared/InstagramIcon.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
+import { StaffPerformanceCard } from "../components/analytics/StaffPerformanceCard.tsx";
 import { usePause, useSettings, useUpdateSettings } from "../hooks/useSettings.ts";
 import { useAnalytics } from "../hooks/useAnalytics.ts";
 import { ApiError } from "../api/client.ts";
@@ -45,6 +47,7 @@ type SettingsSection =
   | "hours"
   | "window"
   | "stats"
+  | "team"
   | "appearance";
 
 // ─── Form state (business hours, away message, window alerts) ─────────────────
@@ -482,6 +485,7 @@ export default function Settings() {
             { id: "hours", label: "Business Hours", icon: Clock },
             { id: "window", label: "24h Window Alerts", icon: Bell },
             { id: "stats", label: "Message Statistics", icon: BarChart3 },
+            { id: "team", label: "Team Performance", icon: Users },
             { id: "appearance", label: "Appearance & Theme", icon: Palette },
           ].map((item) => {
             const Icon = item.icon;
@@ -812,7 +816,36 @@ export default function Settings() {
             </div>
           )}
 
-          {/* Section 7: Appearance */}
+          {/* Section 7: Team Performance */}
+          {activeSection === "team" && (
+            <div className="p-6 rounded-2xl border border-border bg-surface space-y-6">
+              <div className="pb-3 border-b border-border">
+                <h2 className="text-18 font-bold font-outfit text-text">Team Performance</h2>
+                <p className="text-13 text-text-muted mt-0.5">
+                  Individual reply volume and average response time for each team member.
+                </p>
+              </div>
+
+              <div className="space-y-6">
+                {[
+                  { label: "Today", query: statsToday },
+                  { label: "This Week", query: statsWeek },
+                  { label: "This Month", query: statsMonth },
+                ].map(({ label, query }) => (
+                  <div key={label} className="space-y-2">
+                    <h3 className="text-13 font-semibold text-text-muted uppercase tracking-wider">{label}</h3>
+                    {query.isLoading ? (
+                      <div className="h-24 rounded-xl bg-surface-muted animate-pulse" />
+                    ) : (
+                      <StaffPerformanceCard data={query.data?.staffPerformance ?? []} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Section 8: Appearance */}
           {activeSection === "appearance" && (
             <div className="p-6 rounded-2xl border border-border bg-surface space-y-6">
               <div>
@@ -895,7 +928,10 @@ export default function Settings() {
       <ConfirmDialog
         isOpen={confirmAiOpen}
         onClose={() => setConfirmAiOpen(false)}
-        onConfirm={confirmToggle}
+        onConfirm={() => {
+          confirmToggle();
+          setConfirmAiOpen(false);
+        }}
         title={paused ? "Resume AI Automation?" : "Pause AI Automation?"}
         description={
           paused

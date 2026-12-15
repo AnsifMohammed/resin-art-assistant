@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 import { api } from "../api/client.ts";
 import { ChannelIcon } from "../components/shared/ChannelIcon.tsx";
+import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { Skeleton } from "../components/shared/Skeleton.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { PaymentsPanel } from "../components/orders/PaymentsPanel.tsx";
@@ -141,55 +142,55 @@ export function getOrderDueMilestone(order: DbOrder): DueMilestone | null {
       type: "overdue",
       label: `Overdue (${Math.abs(remainingDays)}d)`,
       badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-rose-500 dark:border-l-rose-400 bg-rose-500/[0.04]",
+      borderClass: "border-border/80 bg-rose-500/[0.04]",
       dotClass: "bg-rose-500",
       pingClass: "bg-rose-400",
     };
   }
 
-  // 2. Due Today — static red left border, ping dot on badge only
+  // 2. Due Today — ping dot on badge only
   if (remainingDays === 0) {
     return {
       type: "today",
       label: "Due Today",
       badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-rose-500 dark:border-l-rose-400 bg-rose-500/[0.04]",
+      borderClass: "border-border/80 bg-rose-500/[0.04]",
       dotClass: "bg-rose-500",
       pingClass: "bg-rose-400",
     };
   }
 
-  // 3. 1 Day Remaining — amber left border, ping dot
+  // 3. 1 Day Remaining — ping dot
   if (remainingDays === 1) {
     return {
       type: "1d",
       label: "1 day left",
       badgeClass: "bg-amber-600/15 text-amber-800 dark:text-amber-300 border-amber-600/40",
-      borderClass: "border-border/80 border-l-4 border-l-amber-600 dark:border-l-amber-500 bg-amber-600/[0.04]",
+      borderClass: "border-border/80 bg-amber-600/[0.04]",
       dotClass: "bg-amber-600",
       pingClass: "bg-amber-400",
     };
   }
 
-  // 4. 2 Days Remaining — orange left border, ping dot
+  // 4. 2 Days Remaining — ping dot
   if (remainingDays === 2) {
     return {
       type: "2d",
       label: "2 days left",
       badgeClass: "bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/40",
-      borderClass: "border-border/80 border-l-4 border-l-orange-500 dark:border-l-orange-400 bg-orange-500/[0.03]",
+      borderClass: "border-border/80 bg-orange-500/[0.03]",
       dotClass: "bg-orange-500",
       pingClass: "bg-orange-400",
     };
   }
 
-  // 5. 7 Days Remaining — subtle amber left border, no ping
+  // 5. 7 Days Remaining — no ping
   if (remainingDays === 7) {
     return {
       type: "7d",
       label: "7 days left",
       badgeClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
-      borderClass: "border-border/80 border-l-4 border-l-amber-400 dark:border-l-amber-500",
+      borderClass: "border-border/80",
       dotClass: "bg-amber-500",
       pingClass: "",
     };
@@ -201,7 +202,7 @@ export function getOrderDueMilestone(order: DbOrder): DueMilestone | null {
       type: "midpoint",
       label: "Midpoint",
       badgeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
-      borderClass: "border-border/80 border-l-4 border-l-blue-400 dark:border-l-blue-500",
+      borderClass: "border-border/80",
       dotClass: "bg-blue-500",
       pingClass: "",
     };
@@ -1078,6 +1079,7 @@ export default function Orders() {
   const [createItems, setCreateItems] = useState<ItemRow[]>([
     { productName: "", productDescription: "", quantity: 1, unitPrice: "" },
   ]);
+  const [showCreateConfirm, setShowCreateConfirm] = useState(false);
 
   // Edit Order Details & Items State (inside SlideOver)
   const [isEditingDetails, setIsEditingDetails] = useState(false);
@@ -1437,7 +1439,19 @@ export default function Orders() {
       toast.error("Please enter at least one item with a product name");
       return;
     }
+    setShowCreateConfirm(true);
+  };
 
+  const ongoingOrdersForCustomer = useMemo(() => {
+    if (!selectedCustomerId || !data?.orders) return [];
+    return data.orders.filter(
+      (o) => o.customerId === selectedCustomerId && o.status !== "delivered" && o.status !== "cancelled",
+    );
+  }, [selectedCustomerId, data?.orders]);
+
+  const executeCreateOrder = async () => {
+    if (createOrderMutation.isPending) return;
+    const validItems = createItems.filter((it) => it.productName.trim().length > 0);
     try {
       const res = await createOrderMutation.mutateAsync({
         customerName: createCustomerName.trim(),
@@ -1472,6 +1486,8 @@ export default function Orders() {
       });
     } catch (err: unknown) {
       toast.error("Failed to create order", { description: errorMessage(err) });
+    } finally {
+      setShowCreateConfirm(false);
     }
   };
 
@@ -2263,7 +2279,7 @@ export default function Orders() {
                   </div>
                 </div>
 
-                {/* Invoice Option: Normal vs GST */}
+                {/* Invoice Option: Normal vs GST + Ready by for pickup */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-11 font-medium text-text">Invoice Type</label>
@@ -2289,6 +2305,17 @@ export default function Orders() {
                       ))}
                     </div>
                   </div>
+                  {createFulfillmentType === "pickup" && (
+                    <div>
+                      <label className="text-11 font-medium text-text">Ready by Date</label>
+                      <input
+                        type="date"
+                        value={createExpectedDate}
+                        onChange={(e) => setCreateExpectedDate(e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
                   {createInvoiceType === "gst" && (
                     <div className="grid grid-cols-2 gap-2">
                       <div>
@@ -2670,30 +2697,38 @@ export default function Orders() {
 
                 {/* Delivery & Logistics */}
                 <div className="space-y-3 p-4 rounded-xl border border-border bg-surface-muted">
-                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Delivery & Logistics</p>
-                  <div>
-                    <label className="text-11 font-medium text-text">Shipping Address</label>
-                    <textarea
-                      rows={2}
-                      placeholder="Street, Area, City, Pin Code"
-                      value={editShippingAddress}
-                      onChange={(e) => setEditShippingAddress(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
+                    {liveActiveOrder.fulfillmentType === "pickup" ? "Pickup Details" : "Delivery & Logistics"}
+                  </p>
+                  {liveActiveOrder.fulfillmentType !== "pickup" && (
                     <div>
-                      <label className="text-11 font-medium text-text">Courier Partner</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Shiprocket (DTDC)"
-                        value={editCourier}
-                        onChange={(e) => setEditCourier(e.target.value)}
+                      <label className="text-11 font-medium text-text">Shipping Address</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Street, Area, City, Pin Code"
+                        value={editShippingAddress}
+                        onChange={(e) => setEditShippingAddress(e.target.value)}
                         className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
                       />
                     </div>
+                  )}
+                  <div className={liveActiveOrder.fulfillmentType === "pickup" ? "" : "grid grid-cols-2 gap-3"}>
+                    {liveActiveOrder.fulfillmentType !== "pickup" && (
+                      <div>
+                        <label className="text-11 font-medium text-text">Courier Partner</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Shiprocket (DTDC)"
+                          value={editCourier}
+                          onChange={(e) => setEditCourier(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="text-11 font-medium text-text">Expected Delivery Date</label>
+                      <label className="text-11 font-medium text-text">
+                        {liveActiveOrder.fulfillmentType === "pickup" ? "Ready by Date" : "Expected Delivery Date"}
+                      </label>
                       <input
                         type="date"
                         value={editExpectedDate}
@@ -2702,6 +2737,7 @@ export default function Orders() {
                       />
                     </div>
                   </div>
+                  {liveActiveOrder.fulfillmentType !== "pickup" && (
                   <div>
                     <label className="text-11 font-medium text-text">Tracking ID</label>
                     <input
@@ -2712,6 +2748,7 @@ export default function Orders() {
                       className="mt-1 w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
+                  )}
                   <div>
                     <label className="text-11 font-medium text-text">Customer Notes</label>
                     <input
@@ -2796,7 +2833,7 @@ export default function Orders() {
                     {liveActiveOrder.expectedDeliveryDate && (
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <p className="text-11 text-text-muted flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> Due: {formatDueDate(liveActiveOrder.expectedDeliveryDate)} ({liveActiveOrder.expectedDeliveryDate})
+                          <Clock className="w-3 h-3" /> {liveActiveOrder.fulfillmentType === "pickup" ? "Ready by:" : "Due:"} {formatDueDate(liveActiveOrder.expectedDeliveryDate)} ({liveActiveOrder.expectedDeliveryDate})
                         </p>
                         {(() => {
                           const ms = getOrderDueMilestone(liveActiveOrder);
@@ -3135,6 +3172,31 @@ export default function Orders() {
         order={progressModalOrder}
         onClose={() => setProgressModalOrder(null)}
       />
+      <ConfirmDialog
+        isOpen={showCreateConfirm}
+        onClose={() => setShowCreateConfirm(false)}
+        onConfirm={() => void executeCreateOrder()}
+        title={ongoingOrdersForCustomer.length > 0 ? "Customer has ongoing orders" : "Confirm new order"}
+        description={
+          ongoingOrdersForCustomer.length > 0
+            ? `${createCustomerName} already has ${ongoingOrdersForCustomer.length} ongoing order${ongoingOrdersForCustomer.length > 1 ? "s" : ""}. Are you sure you want to create another?`
+            : `Create a new order for ${createCustomerName} — ₹${createTotal.toLocaleString("en-IN")}?`
+        }
+        confirmLabel="Create Order"
+        tone={ongoingOrdersForCustomer.length > 0 ? "warning" : "primary"}
+      >
+        {ongoingOrdersForCustomer.length > 0 && (
+          <ul className="space-y-1.5 max-h-32 overflow-y-auto">
+            {ongoingOrdersForCustomer.map((o) => (
+              <li key={o.id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted px-3 py-2 text-12">
+                <span className="font-semibold text-text">#{o.orderNo}</span>
+                <span className="capitalize text-text-muted">{o.status.replace(/_/g, " ")}</span>
+                <span className="font-outfit font-bold text-text tabular-nums">₹{Number(o.totalAmount).toLocaleString("en-IN")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

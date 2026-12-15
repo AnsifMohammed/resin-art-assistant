@@ -460,7 +460,10 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
       <ConfirmDialog
         isOpen={confirmResolve}
         onClose={() => setConfirmResolve(false)}
-        onConfirm={handleResolve}
+        onConfirm={() => {
+          handleResolve();
+          setConfirmResolve(false);
+        }}
         title="Resolve conversation?"
         description="This hands the chat back to the AI assistant. Routine questions will be answered automatically again."
         confirmLabel="Confirm & hand to AI"

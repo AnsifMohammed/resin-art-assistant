@@ -6,8 +6,10 @@ import {
   Edit,
   Loader2,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
+  Upload,
   AlertCircle,
   X,
 } from "lucide-react";
@@ -18,12 +20,15 @@ import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { Skeleton } from "../components/shared/Skeleton.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
+import { useAuth } from "../context/AuthContext.tsx";
 import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import {
   useCreateTemplate,
   useDeleteTemplate,
   useDeleteTemplateCategory,
   useDuplicateTemplate,
+  useSubmitTemplateMeta,
+  useSyncTemplates,
   useTemplateCategories,
   useTemplates,
   useUpdateTemplate,
@@ -57,8 +62,8 @@ const META_NAME_RE = /^[a-z0-9_]+$/;
 const NAME_MAX_LENGTH = 80;
 
 const metaStatusLabels: Record<MetaTemplateStatus, string> = {
-  not_submitted: "Not submitted",
-  pending: "Pending",
+  not_submitted: "Not Submitted",
+  pending: "Pending Review",
   approved: "Approved",
   rejected: "Rejected",
 };
@@ -125,7 +130,16 @@ function TemplateBody({ body }: { body: string }) {
 }
 
 function MetaStatusBadge({ template }: { template: MessageTemplate }) {
-  if (!template.metaTemplateName) return null;
+  if (!template.metaTemplateName) {
+    if (template.metaStatus !== "not_submitted") return null;
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-11 font-medium ${metaStatusStyles.not_submitted}`}
+      >
+        <span>WA {metaStatusLabels.not_submitted}</span>
+      </span>
+    );
+  }
   return (
     <span
       title={`WhatsApp template: ${template.metaTemplateName}`}
@@ -145,12 +159,18 @@ function TemplateCard({
   onDuplicate,
   onDelete,
   duplicating,
+  canSubmitToMeta,
+  onSubmitToMeta,
+  submitting,
 }: {
   template: MessageTemplate;
   onEdit: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   duplicating: boolean;
+  canSubmitToMeta: boolean;
+  onSubmitToMeta: () => void;
+  submitting: boolean;
 }) {
   return (
     <div
@@ -205,6 +225,18 @@ function TemplateCard({
         <span className="text-11">Updated {formatRelative(t.updatedAt)}</span>
 
         <div className="flex items-center gap-1">
+          {canSubmitToMeta && (
+            <button
+              type="button"
+              onClick={onSubmitToMeta}
+              disabled={submitting}
+              className="p-1.5 rounded-lg hover:bg-surface-muted hover:text-text cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Submit to Meta for review"
+              aria-label={`Submit ${t.name} to Meta`}
+            >
+              {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onDuplicate}
@@ -794,6 +826,9 @@ export default function TemplatesPage() {
   const duplicateMutation = useDuplicateTemplate();
   const deleteMutation = useDeleteTemplate();
   const deleteCategoryMutation = useDeleteTemplateCategory();
+  const syncMutation = useSyncTemplates();
+  const submitMetaMutation = useSubmitTemplateMeta();
+  const { isAdmin } = useAuth();
 
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -834,6 +869,24 @@ export default function TemplatesPage() {
     });
   };
 
+  const handleSync = () => {
+    syncMutation.mutate(undefined, {
+      onSuccess: ({ updated, metaTemplates }) =>
+        toast.success(`Synced! ${updated} templates updated from ${metaTemplates} Meta templates`),
+      onError: (err) => toast.error("Failed to sync from Meta", { description: errorMessage(err) }),
+    });
+  };
+
+  const handleSubmitToMeta = (t: MessageTemplate) => {
+    submitMetaMutation.mutate(
+      { id: t.id },
+      {
+        onSuccess: () => toast.success("Template submitted to Meta for review", { description: t.name }),
+        onError: (err) => toast.error("Failed to submit template", { description: errorMessage(err) }),
+      },
+    );
+  };
+
   const handleDelete = (t: MessageTemplate) => {
     deleteMutation.mutate(t.id, {
       onSuccess: () => toast.success("Template deleted", { description: t.name }),
@@ -855,6 +908,7 @@ export default function TemplatesPage() {
   ];
 
   const duplicatingId = duplicateMutation.isPending ? duplicateMutation.variables : undefined;
+  const submittingId = submitMetaMutation.isPending ? submitMetaMutation.variables.id : undefined;
 
   let content: ReactNode;
   if (templatesQuery.isPending) {
@@ -906,6 +960,9 @@ export default function TemplatesPage() {
             key={t.id}
             template={t}
             duplicating={duplicatingId === t.id}
+            canSubmitToMeta={isAdmin && (t.metaStatus === "not_submitted" || !t.metaTemplateName)}
+            submitting={submittingId === t.id}
+            onSubmitToMeta={() => handleSubmitToMeta(t)}
             onEdit={() => openEditor(t)}
             onDuplicate={() => handleDuplicate(t)}
             onDelete={() => setDeleteTarget(t)}
@@ -933,14 +990,31 @@ export default function TemplatesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openEditor(null)}
-          className="px-4 py-2 rounded-xl bg-primary hover:bg-amber-600 text-primary-foreground text-13 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Template</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={syncMutation.isPending}
+              className="px-4 py-2 rounded-xl border border-border bg-surface hover:bg-surface-muted text-text text-13 font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {syncMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span>{syncMutation.isPending ? "Syncing..." : "Sync from Meta"}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openEditor(null)}
+            className="px-4 py-2 rounded-xl bg-primary hover:bg-amber-600 text-primary-foreground text-13 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Template</span>
+          </button>
+        </div>
       </div>
 
       {/* ─── Category Tabs & Search ───────────────────────────────────────────── */}
@@ -1006,6 +1080,7 @@ export default function TemplatesPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
           if (deleteTarget) handleDelete(deleteTarget);
+          setDeleteTarget(null);
         }}
         title="Delete template?"
         description={

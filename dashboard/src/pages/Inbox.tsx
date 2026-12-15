@@ -15,6 +15,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { isApiError } from "../api/client.ts";
 import { updateConversationTag } from "../api/conversations.ts";
@@ -26,6 +27,7 @@ import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import { ChannelIcon } from "../components/shared/ChannelIcon.tsx";
 import { SegmentedControl } from "../components/shared/SegmentedControl.tsx";
 import { OptedOutBadge } from "../components/shared/CustomerChips.tsx";
+import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { CustomerNotesField } from "../components/shared/CustomerNotesField.tsx";
 import { Skeleton, SkeletonTableRow } from "../components/shared/Skeleton.tsx";
 import { TagBadge } from "../components/ui/Badge.tsx";
@@ -41,6 +43,7 @@ import {
 import { useCustomer, useCustomerOrders, useUpdateCustomer } from "../hooks/useCustomers.ts";
 import { useDebounced } from "../hooks/useDebounced.ts";
 import { cn } from "../lib/cn.ts";
+import { queryKeys } from "../lib/queryKeys.ts";
 import { formatRupees } from "../lib/customers.ts";
 import { customerLabel, formatDateTime, formatRelative, formatShortDate, humanize } from "../lib/format.ts";
 import {
@@ -166,23 +169,9 @@ function ConversationRow({
         <div className="flex items-center justify-between gap-1.5 pt-0.5 text-10">
           <div className="flex flex-wrap items-center gap-1 min-w-0">
             <ConvStateChip state={item.state} />
-            <span
-              className={cn(
-                "rounded-full px-1.5 py-0.5 font-semibold",
-                item.contactType === "customer"
-                  ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                  : "bg-sky-500/15 text-sky-600 dark:text-sky-400",
-              )}
-            >
-              {item.contactType === "customer" ? "Customer" : "Lead"}
-            </span>
-            {item.tag && <TagBadge tag={item.tag} />}
-            {!item.tag && item.needsFollowUp && (
-              <span className="rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 font-semibold">
-                Follow-up
-              </span>
-            )}
-            {item.openEscalation && <EscalationBadge reason={item.openEscalation.reason} />}
+            {item.openEscalation
+              ? <EscalationBadge reason={item.openEscalation.reason} />
+              : item.tag && <TagBadge tag={item.tag} />}
           </div>
           <button
             type="button"
@@ -500,6 +489,13 @@ function CustomerInsights({
 function CustomerPanel({ conversation, onClose }: { conversation: ConversationDetail; onClose: () => void }) {
   const { customer } = conversation;
   const name = customerLabel(customer);
+  const qc = useQueryClient();
+  // ConversationDetail has no contactType; the customer record does (and updates after the mutation).
+  const customerQuery = useCustomer(customer.id);
+  const updateCustomerMutation = useUpdateCustomer();
+  const contactType = customerQuery.data?.contactType ?? conversation.contactType ?? "lead";
+  const [confirmContactType, setConfirmContactType] = useState<"customer" | "lead" | null>(null);
+  const cData = customerQuery.data;
   return (
     <>
       {/* Backdrop on screens < xl to allow full width for chat */}
@@ -560,6 +556,40 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
             <WindowCountdown windowClosesAt={conversation.windowClosesAt} />
           </DetailRow>
           <DetailRow label="Customer since">{formatShortDate(customer.createdAt)}</DetailRow>
+          <DetailRow label="Contact Type">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 text-11 font-semibold",
+                  contactType === "customer"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                )}
+              >
+                {contactType === "customer" ? "Customer" : "Lead"}
+              </span>
+              {contactType === "lead" && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmContactType("customer")}
+                  disabled={updateCustomerMutation.isPending}
+                  className="cursor-pointer text-10 font-medium text-primary underline underline-offset-2 hover:text-primary/80 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Mark as Customer
+                </button>
+              )}
+              {contactType === "customer" && cData?.contactTypeOverride === "customer" && cData?.ordersCount === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmContactType("lead")}
+                  disabled={updateCustomerMutation.isPending}
+                  className="cursor-pointer text-10 font-medium text-text-muted underline underline-offset-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Revert to Lead
+                </button>
+              )}
+            </div>
+          </DetailRow>
         </dl>
 
         <CustomerInsights
@@ -569,6 +599,33 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
           fallbackNotes={customer.notes}
         />
       </aside>
+      <ConfirmDialog
+        isOpen={confirmContactType !== null}
+        onClose={() => setConfirmContactType(null)}
+        onConfirm={() => {
+          if (updateCustomerMutation.isPending) return;
+          updateCustomerMutation.mutate(
+            { id: customer.id, body: { contactTypeOverride: confirmContactType === "customer" ? "customer" : null } },
+            {
+              onSuccess: () => {
+                toast.success(confirmContactType === "customer" ? "Marked as customer" : "Reverted to lead");
+                void qc.invalidateQueries({ queryKey: queryKeys.conversations.all });
+                void qc.invalidateQueries({ queryKey: queryKeys.customers.detail(customer.id) });
+              },
+              onError: (err) => toast.error("Couldn't update customer", { description: err.message }),
+              onSettled: () => setConfirmContactType(null),
+            },
+          );
+        }}
+        title={confirmContactType === "customer" ? "Mark as Customer?" : "Revert to Lead?"}
+        description={
+          confirmContactType === "customer"
+            ? `This will mark ${name} as a customer, even without any orders.`
+            : `This will revert ${name} back to a lead.`
+        }
+        confirmLabel={confirmContactType === "customer" ? "Mark as Customer" : "Revert to Lead"}
+        tone={confirmContactType === "customer" ? "primary" : "warning"}
+      />
     </>
   );
 }

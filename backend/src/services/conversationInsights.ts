@@ -47,7 +47,7 @@ export async function summarizeConversationMessages(
 ): Promise<string> {
   const recent = msgs
     .filter((m) => m.content && m.content.trim().length > 0)
-    .slice(-15);
+    .slice(-30);
 
   if (recent.length === 0) {
     return `${customerName}: No messages yet.`;
@@ -64,12 +64,23 @@ export async function summarizeConversationMessages(
       .join("\n");
 
     const res = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: `Summarize this resin art studio customer conversation in 1-2 short sentences (max 160 chars). Focus on what the customer wants, custom details (size/colour/engraving), and current status (enquiry, waiting for address, ready to order, etc.).\n\n${transcript}`,
+      model: config.GEMINI_MODEL,
+      contents: [
+        `You are summarizing a resin art studio customer conversation for the business owner's dashboard.`,
+        `Write a detailed summary in 3-5 sentences covering:`,
+        `1. What the customer is looking for (product, customizations like colour/size/engraving/theme)`,
+        `2. Key details discussed (pricing quoted, delivery location, payment status)`,
+        `3. Current status (new enquiry, custom details being finalized, waiting for payment, order confirmed, complaint, etc.)`,
+        `4. Any pending action items (studio needs to send photos, customer needs to share address, etc.)`,
+        ``,
+        `Use the customer's name. Be specific — include product names, prices, colours, and dates mentioned. Do not use generic filler.`,
+        ``,
+        transcript,
+      ].join("\n"),
     });
 
     const text = res.text?.trim();
-    if (text) return text.slice(0, 240);
+    if (text) return text.slice(0, 800);
   } catch (err) {
     logger.warn({ err }, "AI conversation summary failed, using fallback");
   }
@@ -141,7 +152,7 @@ Chat:
 ${transcript}`;
 
     const res = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: config.GEMINI_MODEL,
       contents: prompt,
       config: { responseMimeType: "application/json" },
     });

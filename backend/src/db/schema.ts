@@ -146,6 +146,7 @@ export const customers = pgTable("customers", {
   optedOut: boolean("opted_out").notNull().default(false),  // no broadcasts/offers
   optedOutAt: timestamp("opted_out_at"),
   optOutSource: text("opt_out_source"),                // "keyword" | "admin"
+  contactTypeOverride: text("contact_type_override"),  // "customer" when manually promoted from lead
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
