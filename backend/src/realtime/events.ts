@@ -9,6 +9,7 @@ import type {
   IgCommentUpdatedPayload,
   MessageRow,
   SettingsUpdatedPayload,
+  TaskRealtimePayload,
 } from "./websocket.ts";
 
 /**
@@ -75,6 +76,18 @@ export function emitIgCommentNew(businessId: string, payload: IgCommentNewPayloa
 /** An Instagram comment's action changed. Admin only. */
 export function emitIgCommentUpdated(businessId: string, payload: IgCommentUpdatedPayload): void {
   publish({ kind: "ig_comment:updated", businessId, payload });
+}
+
+export function emitTaskCreated(businessId: string, payload: TaskRealtimePayload): void {
+  publish({ kind: "task:created", businessId, payload });
+}
+
+export function emitTaskUpdated(businessId: string, payload: TaskRealtimePayload): void {
+  publish({ kind: "task:updated", businessId, payload });
+}
+
+export function emitTaskMoved(businessId: string, payload: TaskRealtimePayload): void {
+  publish({ kind: "task:moved", businessId, payload });
 }
 
 /** Close a user's sockets on every API process (deactivation). */

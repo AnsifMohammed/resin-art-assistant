@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useUsers, useCreateUser, useUpdateUser } from "../hooks/useUsers.ts";
+import { useTeams } from "../hooks/useTeams.ts";
 import { useAuth } from "../hooks/useAuth.ts";
 import { Avatar } from "../components/shared/Avatar.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
@@ -43,6 +44,7 @@ export default function UserManagement() {
   const { user: currentUser } = useAuth();
   const ownerLabel = currentUser?.name || currentUser?.email || "";
   const usersQuery = useUsers();
+  const teamsQuery = useTeams();
   const createUserMutation = useCreateUser();
   const updateUserMutation = useUpdateUser();
 
@@ -54,6 +56,7 @@ export default function UserManagement() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedRole, setSelectedRole] = useState<"hr_manager" | "team_lead" | "employee">("employee");
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -115,6 +118,7 @@ export default function UserManagement() {
     setEmail("");
     setPassword(generatePassword());
     setSelectedRole("employee");
+    setSelectedTeamIds([]);
     setShowPassword(false);
     setFormError(null);
     setEmailError(null);
@@ -143,7 +147,7 @@ export default function UserManagement() {
     }
 
     createUserMutation.mutate(
-      { name: trimmedName, email: trimmedEmail, password, role: selectedRole },
+      { name: trimmedName, email: trimmedEmail, password, role: selectedRole, teamIds: selectedTeamIds },
       {
         onSuccess: (res) => {
           setIsAddModalOpen(false);
@@ -309,9 +313,20 @@ export default function UserManagement() {
                         {staff.email}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
-                          {humanize(staff.role)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
+                            {humanize(staff.role)}
+                          </span>
+                          {(staff.teams ?? []).map((t) => (
+                            <span
+                              key={t.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-muted border border-border text-text"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.color }} />
+                              {t.name}
+                            </span>
+                          ))}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-text-muted text-sm tabular-nums">
                         {staff.lastLoginAt ? formatRelative(staff.lastLoginAt) : "Never"}
@@ -506,6 +521,38 @@ export default function UserManagement() {
                   )}
                 </select>
               </div>
+
+              {/* Team Multi-select */}
+              {(teamsQuery.data?.teams ?? []).length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-text">
+                    Assign Teams ({selectedTeamIds.length} selected)
+                  </label>
+                  <div className="max-h-28 overflow-y-auto rounded-lg border border-border bg-surface-muted/40 p-2 space-y-1">
+                    {(teamsQuery.data?.teams ?? []).map((t) => {
+                      const checked = selectedTeamIds.includes(t.id);
+                      return (
+                        <label
+                          key={t.id}
+                          className="flex items-center gap-2 px-2 py-1 rounded hover:bg-surface-muted text-xs cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedTeamIds((prev) =>
+                                checked ? prev.filter((id) => id !== t.id) : [...prev, t.id],
+                              )
+                            }
+                          />
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
+                          <span className="font-medium text-text">{t.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Password with Generate button & Strength meter */}
               <div className="space-y-1.5">

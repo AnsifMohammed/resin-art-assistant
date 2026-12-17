@@ -56,6 +56,7 @@ const PAGE_TITLES: Record<string, { title: string; section?: string }> = {
   "/knowledge-base": { title: "Knowledge Base", section: "HR & Manage" },
   "/audit-log": { title: "Audit Log", section: "HR & Manage" },
   "/users": { title: "Users", section: "HR & Manage" },
+  "/teams": { title: "Teams", section: "HR & Manage" },
   "/settings": { title: "Settings", section: "HR & Manage" },
 };
 

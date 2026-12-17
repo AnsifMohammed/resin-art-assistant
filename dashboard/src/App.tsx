@@ -22,6 +22,7 @@ import IGComments from "./pages/IGComments.tsx";
 import KnowledgeBase from "./pages/KnowledgeBase.tsx";
 import AuditLog from "./pages/AuditLog.tsx";
 import UserManagement from "./pages/UserManagement.tsx";
+import Teams from "./pages/Teams.tsx";
 import Settings from "./pages/Settings.tsx";
 import StaffChat from "./pages/StaffChat.tsx";
 import HRPortal from "./pages/HRPortal.tsx";
@@ -76,6 +77,7 @@ export default function App() {
             <Route element={<RequireHR />}>
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/users" element={<UserManagement />} />
+              <Route path="/teams" element={<Teams />} />
               <Route path="/templates" element={<Templates />} />
               <Route path="/ig-comments" element={<IGComments />} />
               <Route path="/knowledge-base" element={<KnowledgeBase />} />

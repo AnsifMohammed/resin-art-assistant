@@ -1,8 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
-  <!-- Knowvya Brand Tile Logo -->
-  <rect x="16" y="16" width="168" height="168" rx="32" fill="#0EA5E9" />
-  <text x="100" y="128" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Outfit', 'Inter', sans-serif" font-size="112" font-weight="800" fill="#FFFFFF" text-anchor="middle">K</text>
-</svg>
-  <rect x="102" y="113" width="82" height="82" rx="4" fill="#606060" />
-  <text x="143" y="174" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Outfit', 'Inter', sans-serif" font-size="58" font-weight="700" fill="#FFFFFF" text-anchor="middle">A</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="26" fill="#0EA5E9" />
+  <path d="M36 30v60M84 30L46 60l38 30" stroke="#fff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

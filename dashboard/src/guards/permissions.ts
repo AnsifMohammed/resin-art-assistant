@@ -20,6 +20,7 @@ export const ROLE_ROUTE_PATTERNS: Record<Role, RegExp[]> = {
     /^\/ig-comments(\/|$)/,
     /^\/knowledge-base(\/|$)/,
     /^\/users(\/|$)/,
+    /^\/teams(\/|$)/,
   ],
   team_lead: [
     /^\/inbox(\/|$)/,

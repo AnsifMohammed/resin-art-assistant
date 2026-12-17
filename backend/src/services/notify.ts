@@ -164,3 +164,35 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
     }
   }
 }
+
+export async function notifyTaskEvent(params: {
+  businessId: string;
+  userId: string;
+  title: string;
+  body: string;
+  url?: string;
+}): Promise<void> {
+  const subs = await db
+    .select()
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.userId, params.userId));
+
+  for (const sub of subs) {
+    if (sub.businessId !== params.businessId) continue;
+    try {
+      await sendPushNotification(
+        {
+          endpoint: sub.endpoint,
+          keys: { p256dh: sub.p256dh, auth: sub.auth },
+        },
+        {
+          title: params.title,
+          body: params.body.slice(0, 120),
+          url: `${config.DASHBOARD_URL}${params.url ?? "/tasks"}`,
+        },
+      );
+    } catch (err) {
+      logger.error({ err, userId: params.userId }, "Failed sending task push notification");
+    }
+  }
+}

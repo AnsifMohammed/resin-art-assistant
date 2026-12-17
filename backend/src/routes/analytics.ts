@@ -10,6 +10,8 @@ import {
   dailyTasks,
   escalations,
   messages,
+  teamMembers,
+  teams,
   users,
 } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
@@ -560,11 +562,12 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
   );
 
   // GET /analytics/employee-kpis - Workforce status, lead pipeline funnel & employee KPI leaderboard
-  app.get(
+  app.get<{ Querystring: { teamId?: string } }>(
     "/analytics/employee-kpis",
     { preHandler: [authenticate, requireAdmin] },
     async (request) => {
       const businessId = request.user.businessId;
+      const requestedTeamId = request.query.teamId?.trim() || undefined;
       const todayIst = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Kolkata",
         year: "numeric",
@@ -572,7 +575,9 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         day: "2-digit",
       }).format(new Date());
 
-      const [teamUsers, todayAttendance, taskRows, funnelRows, leadOwnerRows] = await Promise.all([
+      const [allTeams, allMemberships, teamUsers, todayAttendance, taskRows, funnelRows, leadOwnerRows] = await Promise.all([
+        db.select().from(teams).where(and(eq(teams.businessId, businessId), eq(teams.active, true))),
+        db.select().from(teamMembers).where(eq(teamMembers.businessId, businessId)),
         db
           .select({ id: users.id, name: users.name, role: users.role, active: users.active })
           .from(users)
@@ -584,7 +589,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         db
           .select()
           .from(dailyTasks)
-          .where(eq(dailyTasks.businessId, businessId)),
+          .where(and(eq(dailyTasks.businessId, businessId), isNull(dailyTasks.archivedAt))),
         db
           .select({
             stage: customers.leadStage,
@@ -604,15 +609,20 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           .groupBy(customers.assignedToUserId),
       ]);
 
+      const teamFilterUserIds = requestedTeamId
+        ? new Set(allMemberships.filter((m) => m.teamId === requestedTeamId).map((m) => m.userId))
+        : null;
+      const filteredUsers = teamFilterUserIds ? teamUsers.filter((u) => teamFilterUserIds.has(u.id)) : teamUsers;
+
       const attByUser = new Map(todayAttendance.map((a) => [a.userId, a]));
       const leadsByUser = new Map(
         leadOwnerRows.filter((r) => r.assignedToUserId).map((r) => [r.assignedToUserId!, r]),
       );
 
-      const employeeKpis = teamUsers.map((u) => {
-        const userTasks = taskRows.filter((t) => t.assignedToUserId === u.id);
-        const completed = userTasks.filter((t) => t.status === "completed").length;
-        const overdue = userTasks.filter((t) => t.status === "overdue").length;
+      const employeeKpis = filteredUsers.map((u) => {
+        const userTasks = taskRows.filter((t) => t.assignedToUserId === u.id && (!requestedTeamId || t.teamId === requestedTeamId));
+        const completed = userTasks.filter((t) => Boolean(t.completedAt) || t.status === "completed").length;
+        const overdue = userTasks.filter((t) => (t.isOverdue || t.status === "overdue") && !t.completedAt).length;
         const totalTasks = userTasks.length;
         const completionRate = totalTasks > 0 ? Math.round((completed / totalTasks) * 100) : 0;
         const att = attByUser.get(u.id);
@@ -646,16 +656,47 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         }),
       );
 
+      const teamRollups = allTeams.map((team) => {
+        const memberSet = new Set(allMemberships.filter((m) => m.teamId === team.id).map((m) => m.userId));
+        const tTasks = taskRows.filter((t) => t.teamId === team.id);
+        const completedTasks = tTasks.filter((t) => Boolean(t.completedAt) || t.status === "completed").length;
+        const overdueTasks = tTasks.filter((t) => (t.isOverdue || t.status === "overdue") && !t.completedAt).length;
+        let checkedInCount = 0;
+        let totalLeads = 0;
+        let placedLeads = 0;
+        for (const uid of memberSet) {
+          const att = attByUser.get(uid);
+          if (att?.checkInAt && !att.checkOutAt) checkedInCount++;
+          const ls = leadsByUser.get(uid);
+          totalLeads += num(ls?.totalLeads);
+          placedLeads += num(ls?.placedLeads);
+        }
+        return {
+          teamId: team.id,
+          name: team.name,
+          color: team.color,
+          memberCount: memberSet.size,
+          checkedIn: checkedInCount,
+          totalTasks: tTasks.length,
+          completedTasks,
+          overdueTasks,
+          totalLeads,
+          placedLeads,
+          conversionRate: totalLeads > 0 ? Math.round((placedLeads / totalLeads) * 100) : 0,
+        };
+      });
+
       return {
         workDate: todayIst,
         workforce: {
-          totalActive: teamUsers.length,
+          totalActive: filteredUsers.length,
           checkedIn: employeeKpis.filter((e) => e.checkedIn && !e.checkedOut).length,
           checkedOut: employeeKpis.filter((e) => e.checkedOut).length,
           absent: employeeKpis.filter((e) => !e.checkedIn).length,
         },
         leadFunnel,
         employeeKpis,
+        teamRollups,
       };
     },
   );

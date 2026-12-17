@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import argon2 from "argon2";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { db } from "../db/index.ts";
-import { auditLog, users } from "../db/schema.ts";
+import { auditLog, teamMembers, teams, users } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
+import { newId } from "../lib/kanban.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireHROrAbove } from "../middleware/requireHROrAbove.ts";
 import { requireSuperAdmin } from "../middleware/requireSuperAdmin.ts";
@@ -34,6 +35,7 @@ const createUserSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(8, "Password must be at least 8 characters"),
   role: z.enum(["hr_manager", "team_lead", "employee"]).default("employee"),
+  teamIds: z.array(z.string().min(1)).optional().default([]),
 });
 
 const updateUserSchema = z.object({
@@ -54,6 +56,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           active: users.active,
           lastLoginAt: users.lastLoginAt,
           role: users.role,
+          managerId: users.managerId,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -65,7 +68,30 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         )
         .orderBy(desc(users.createdAt));
 
-      return { users: staffList };
+      const memberships = await db
+        .select({
+          userId: teamMembers.userId,
+          teamId: teams.id,
+          teamName: teams.name,
+          teamColor: teams.color,
+        })
+        .from(teamMembers)
+        .innerJoin(teams, eq(teamMembers.teamId, teams.id))
+        .where(eq(teamMembers.businessId, request.user.businessId));
+
+      const teamsByUser = new Map<string, Array<{ id: string; name: string; color: string }>>();
+      for (const m of memberships) {
+        const list = teamsByUser.get(m.userId) ?? [];
+        list.push({ id: m.teamId, name: m.teamName, color: m.teamColor });
+        teamsByUser.set(m.userId, list);
+      }
+
+      return {
+        users: staffList.map((u) => ({
+          ...u,
+          teams: teamsByUser.get(u.id) ?? [],
+        })),
+      };
     },
   );
 
@@ -79,7 +105,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         throw new AppError(400, "Invalid user payload", "VALIDATION_ERROR");
       }
 
-      const { name, email, password, role } = parsed.data;
+      const { name, email, password, role, teamIds } = parsed.data;
       if (request.user.role === "hr_manager" && role !== "employee") {
         throw new AppError(403, "HR Managers can only create employee accounts", "FORBIDDEN");
       }
@@ -112,6 +138,30 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       if (!newUser) {
         throw new AppError(500, "Failed to create staff user", "INTERNAL_ERROR");
+      }
+
+      if (teamIds.length > 0) {
+        const validTeams = await db
+          .select({ id: teams.id, leadUserId: teams.leadUserId })
+          .from(teams)
+          .where(and(eq(teams.businessId, businessId), inArray(teams.id, teamIds)));
+        if (validTeams.length > 0) {
+          await db
+            .insert(teamMembers)
+            .values(
+              validTeams.map((t) => ({
+                id: newId("tm"),
+                teamId: t.id,
+                userId: newUser.id,
+                businessId,
+              })),
+            )
+            .onConflictDoNothing();
+          const firstLead = validTeams[0]?.leadUserId;
+          if (firstLead && firstLead !== newUser.id) {
+            await db.update(users).set({ managerId: firstLead }).where(eq(users.id, newUser.id));
+          }
+        }
       }
 
       // Send transactional welcome email with credentials

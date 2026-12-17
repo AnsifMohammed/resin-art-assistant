@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Users, CheckCircle2, Bot, Trophy, Filter, AlertCircle, RefreshCw } from "lucide-react";
 import { useEmployeeKPIs } from "../hooks/useTasks.ts";
+import { useTeams } from "../hooks/useTeams.ts";
 import { useAnalytics } from "../hooks/useAnalytics.ts";
 import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import { RoleBadge } from "../components/shared/StatusBadge.tsx";
@@ -8,7 +10,9 @@ import dayjs from "dayjs";
 export default function SuperAdminDashboard() {
   usePageTitle("Executive Overview");
 
-  const kpisQuery = useEmployeeKPIs();
+  const [teamFilter, setTeamFilter] = useState<string>("");
+  const teamsQuery = useTeams();
+  const kpisQuery = useEmployeeKPIs(teamFilter || undefined);
   const analyticsQuery = useAnalytics({
     from: dayjs().subtract(6, "day").startOf("day").toISOString(),
     to: dayjs().endOf("day").toISOString(),
@@ -65,11 +69,28 @@ export default function SuperAdminDashboard() {
 
   return (
     <div className="w-full flex flex-col gap-4">
-      <div>
-        <h1 className="text-22 font-bold font-outfit text-text">Knowvya Executive Dashboard</h1>
-        <p className="text-12 text-text-muted">
-          Live workforce status, recruitment lead funnel, AI efficiency, and team performance leaderboard
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-22 font-bold font-outfit text-text">Knowvya Executive Dashboard</h1>
+          <p className="text-12 text-text-muted">
+            Live workforce status, recruitment lead funnel, AI efficiency, and team performance leaderboard
+          </p>
+        </div>
+        {(teamsQuery.data?.teams ?? []).length > 0 && (
+          <select
+            value={teamFilter}
+            onChange={(e) => setTeamFilter(e.target.value)}
+            aria-label="Filter by team"
+            className="h-9 px-3 rounded-xl border border-border bg-surface text-12 font-semibold text-text cursor-pointer self-start sm:self-auto"
+          >
+            <option value="">All Teams</option>
+            {(teamsQuery.data?.teams ?? []).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {(kpisQuery.isError || analyticsQuery.isError) && (
@@ -184,39 +205,70 @@ export default function SuperAdminDashboard() {
               Team Performance Leaderboard
             </h2>
           </div>
-          <div className="divide-y divide-border/60">
-            {kpis.length === 0 ? (
-              <p className="text-12 text-text-muted py-6 text-center">No team activity recorded yet.</p>
-            ) : (
-              kpis.map((emp) => (
-                <div key={emp.userId} className="py-2.5 flex items-center justify-between gap-3 text-12">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        emp.checkedIn && !emp.checkedOut
-                          ? "bg-emerald-500"
-                          : emp.checkedOut
-                            ? "bg-amber-500"
-                            : "bg-zinc-400"
-                      }`}
-                      title={emp.attendanceStatus}
-                    />
-                    <span className="font-semibold text-text truncate">{emp.name}</span>
-                    <RoleBadge role={emp.role} />
-                  </div>
-                  <div className="flex items-center gap-4 shrink-0 tabular-nums text-11">
-                    <span>Tasks: <strong>{emp.completionRate}%</strong></span>
-                    <span>Leads: <strong>{emp.totalLeads}</strong></span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Placed: {emp.placedLeads}
-                    </span>
-                  </div>
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+            {kpis.slice(0, 12).map((emp) => (
+              <div key={emp.userId} className="flex items-center justify-between gap-2 py-1.5 border-b border-border/50 last:border-0 text-12">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${emp.checkedIn && !emp.checkedOut ? "bg-emerald-500" : "bg-stone-400"}`} />
+                  <span className="font-semibold text-text truncate">{emp.name}</span>
+                  <RoleBadge role={emp.role} />
                 </div>
-              ))
-            )}
+                <div className="flex items-center gap-3 shrink-0 tabular-nums text-11 text-text-muted">
+                  <span>Tasks: <strong className="text-text">{emp.completionRate}%</strong></span>
+                  <span>Leads: <strong className="text-text">{emp.totalLeads}</strong></span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Placed: {emp.placedLeads}</span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
+
+      {/* Per-Team Rollups */}
+      {(kpisQuery.data?.teamRollups ?? []).length > 0 && (
+        <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
+          <h2 className="text-14 font-bold font-outfit text-text">Per-Team Rollups</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-12">
+              <thead className="border-b border-border text-11 uppercase text-text-muted">
+                <tr>
+                  <th className="py-2 pr-4">Team</th>
+                  <th className="py-2 pr-4">Members</th>
+                  <th className="py-2 pr-4">Checked In</th>
+                  <th className="py-2 pr-4">Tasks Done</th>
+                  <th className="py-2 pr-4">Overdue</th>
+                  <th className="py-2">Lead Conversion</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {(kpisQuery.data?.teamRollups ?? []).map((tr) => (
+                  <tr key={tr.teamId} className="hover:bg-surface-muted/40">
+                    <td className="py-2.5 pr-4 font-semibold text-text">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tr.color }} />
+                        {tr.name}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-4 tabular-nums">{tr.memberCount}</td>
+                    <td className="py-2.5 pr-4 tabular-nums">{tr.checkedIn}</td>
+                    <td className="py-2.5 pr-4 tabular-nums">
+                      {tr.completedTasks} / {tr.totalTasks}
+                    </td>
+                    <td className="py-2.5 pr-4 tabular-nums">
+                      <span className={tr.overdueTasks > 0 ? "text-rose-500 font-semibold" : "text-text-muted"}>
+                        {tr.overdueTasks}
+                      </span>
+                    </td>
+                    <td className="py-2.5 tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                      {tr.conversionRate}% ({tr.placedLeads}/{tr.totalLeads})
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

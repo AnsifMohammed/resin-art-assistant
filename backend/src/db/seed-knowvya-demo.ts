@@ -13,11 +13,13 @@
  *   - today's attendance row of a real user, if one already exists
  */
 import { readFileSync } from "node:fs";
+import argon2 from "argon2";
 import { config as loadEnv } from "dotenv";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, inArray, like, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
 import * as schema from "./schema.ts";
+import { DEFAULT_COLUMNS, generateKeyBetween } from "../lib/kanban.ts";
 import {
   aiDecisions,
   attendanceRecords,
@@ -35,8 +37,17 @@ import {
   igComments,
   messageTemplates,
   messages,
+  taskActivity,
+  taskBoards,
+  taskChecklistItems,
+  taskColumns,
+  taskComments,
+  teamMembers,
+  teams,
   users,
 } from "./schema.ts";
+
+const STRESS_MODE = process.argv.includes("--stress");
 
 loadEnv({ quiet: true });
 
@@ -626,7 +637,15 @@ async function main() {
   await db.delete(broadcasts).where(and(eq(broadcasts.businessId, B), like(broadcasts.id, LIKE_P)));
   await db.delete(igComments).where(and(eq(igComments.businessId, B), like(igComments.id, LIKE_P)));
   await db.delete(igCommentRules).where(and(eq(igCommentRules.businessId, B), like(igCommentRules.id, LIKE_P)));
+  await db.delete(taskActivity).where(and(eq(taskActivity.businessId, B), like(taskActivity.id, LIKE_P)));
+  await db.delete(taskComments).where(and(eq(taskComments.businessId, B), like(taskComments.id, LIKE_P)));
+  await db.delete(taskChecklistItems).where(and(eq(taskChecklistItems.businessId, B), like(taskChecklistItems.id, LIKE_P)));
   await db.delete(dailyTasks).where(and(eq(dailyTasks.businessId, B), like(dailyTasks.id, LIKE_P)));
+  await db.delete(taskColumns).where(and(eq(taskColumns.businessId, B), like(taskColumns.id, LIKE_P)));
+  await db.delete(taskBoards).where(and(eq(taskBoards.businessId, B), like(taskBoards.id, LIKE_P)));
+  await db.delete(teamMembers).where(and(eq(teamMembers.businessId, B), like(teamMembers.id, LIKE_P)));
+  await db.delete(teams).where(and(eq(teams.businessId, B), like(teams.id, LIKE_P)));
+  await db.delete(users).where(and(eq(users.businessId, B), like(users.id, LIKE_P)));
   await db.delete(employeeLoginHistory).where(and(eq(employeeLoginHistory.businessId, B), like(employeeLoginHistory.id, LIKE_P)));
   await db.delete(attendanceRecords).where(and(eq(attendanceRecords.businessId, B), like(attendanceRecords.id, LIKE_P)));
   await db.delete(auditLog).where(and(eq(auditLog.businessId, B), or(like(auditLog.id, LIKE_P), like(auditLog.conversationId, LIKE_P))));
@@ -1102,47 +1121,202 @@ async function main() {
     { title: "Send interview reminders for tomorrow", desc: "WhatsApp reminder to all candidates with interviews tomorrow." },
     { title: "Verify experience letters for placed candidates", desc: "Background verification checklist.", lead: [36, 37] },
   ];
-  const assignees: UserKey[] = ["emp", "emp", "lead", "emp", "hr", "lead", "emp", "lead"];
-  const assignerFor = (k: UserKey): UserKey => (k === "emp" ? (rand() < 0.6 ? "lead" : "hr") : k === "lead" ? "hr" : "admin");
-  const dayOffsets = [-13, -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1];
+  // Seed 25 demo users + 4 teams (Recruitment, Sales, Operations, Support) + boards + 300 (or 10k) Kanban tasks
+  const DEMO_NAMES = [
+    "Aarav Sharma", "Diya Menon", "Karthik Nair", "Sneha Iyer", "Vikram Patel",
+    "Ananya Krishnan", "Rohan Verma", "Meera Sundaram", "Aditya Pillai", "Nithya Raj",
+    "Siddharth Rao", "Pooja Deshmukh", "Arjun Varma", "Kavya Reddy", "Nikhil Joshi",
+    "Harini Balaji", "Pranav Kulkarni", "Swathi Mohan", "Deepak Nambiar", "Lakshmi Venkat",
+    "Varun Chopra", "Ishita Sen", "Gaurav Tiwari", "Revathi Subramanian", "Manish Gupta",
+  ];
+  const demoPassHash = await argon2.hash("demo1234", { type: argon2.argon2id });
+  const demoUsers = DEMO_NAMES.map((fullName, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
+    const role: "team_lead" | "employee" = idx < 3 ? "team_lead" : "employee";
+    return {
+      id: `${P}user-${num}`,
+      businessId: B,
+      name: fullName,
+      email: `user${num}@knowvya.com`,
+      passwordHash: demoPassHash,
+      role,
+      active: true,
+      createdAt: ago(30 * DAY),
+    };
+  });
+  await db.insert(users).values(demoUsers).onConflictDoNothing();
+
+  const TEAM_SPECS = [
+    { key: "recruitment", name: "Recruitment", desc: "IT & Non-IT candidate sourcing and screening", color: "#0EA5E9", leadId: lead.id },
+    { key: "sales", name: "Sales", desc: "Client acquisition and account management", color: "#10B981", leadId: demoUsers[0]!.id },
+    { key: "operations", name: "Operations", desc: "Interview coordination and onboarding", color: "#6366F1", leadId: demoUsers[1]!.id },
+    { key: "support", name: "Support", desc: "Candidate helpdesk and post-offer follow-up", color: "#8B5CF6", leadId: demoUsers[2]!.id },
+  ];
+
+  const seededTeams: Array<{ id: string; key: string; name: string; leadId: string; boardId: string; colByKey: Record<string, string>; memberIds: string[] }> = [];
+  for (let tIdx = 0; tIdx < TEAM_SPECS.length; tIdx++) {
+    const spec = TEAM_SPECS[tIdx]!;
+    const teamId = `${P}team-${spec.key}`;
+    const boardId = `${P}board-${spec.key}`;
+    await db.insert(teams).values({
+      id: teamId,
+      businessId: B,
+      name: spec.name,
+      description: spec.desc,
+      leadUserId: spec.leadId,
+      color: spec.color,
+      active: true,
+    }).onConflictDoNothing();
+
+    await db.insert(taskBoards).values({
+      id: boardId,
+      businessId: B,
+      teamId,
+      name: `${spec.name} Board`,
+      isDefault: tIdx === 0,
+    }).onConflictDoNothing();
+
+    const colByKey: Record<string, string> = {};
+    const colRows = DEFAULT_COLUMNS.map((c) => {
+      const colId = `${P}col-${spec.key}-${c.key}`;
+      colByKey[c.key] = colId;
+      return {
+        id: colId,
+        boardId,
+        businessId: B,
+        name: c.name,
+        key: c.key,
+        position: c.position,
+        isDone: c.isDone,
+        color: c.color,
+      };
+    });
+    await db.insert(taskColumns).values(colRows).onConflictDoNothing();
+
+    const teamEmployees = demoUsers.slice(3).filter((_, idx) => idx % 4 === tIdx).map((u) => u.id);
+    const memberIds = Array.from(new Set([
+      spec.leadId,
+      ...(tIdx === 0 ? [emp.id, hr.id] : []),
+      ...teamEmployees,
+    ]));
+
+    await db.insert(teamMembers).values(
+      memberIds.map((uid) => ({
+        id: `${P}tm-${spec.key}-${uid}`,
+        teamId,
+        userId: uid,
+        businessId: B,
+      })),
+    ).onConflictDoNothing();
+
+    const nonLeads = memberIds.filter((uid) => uid !== spec.leadId);
+    if (nonLeads.length > 0) {
+      await db.update(users).set({ managerId: spec.leadId }).where(and(eq(users.businessId, B), inArray(users.id, nonLeads), isNull(users.managerId)));
+    }
+
+    seededTeams.push({ id: teamId, key: spec.key, name: spec.name, leadId: spec.leadId, boardId, colByKey, memberIds });
+  }
+
+  // Migrate any legacy tasks without columnId into Recruitment board
+  const recTeam = seededTeams[0]!;
+  await db.update(dailyTasks).set({ boardId: recTeam.boardId, columnId: recTeam.colByKey.todo, teamId: recTeam.id })
+    .where(and(eq(dailyTasks.businessId, B), isNull(dailyTasks.columnId), eq(dailyTasks.status, "pending")));
+  await db.update(dailyTasks).set({ boardId: recTeam.boardId, columnId: recTeam.colByKey.in_progress, teamId: recTeam.id })
+    .where(and(eq(dailyTasks.businessId, B), isNull(dailyTasks.columnId), eq(dailyTasks.status, "in_progress")));
+  await db.update(dailyTasks).set({ boardId: recTeam.boardId, columnId: recTeam.colByKey.done, teamId: recTeam.id })
+    .where(and(eq(dailyTasks.businessId, B), isNull(dailyTasks.columnId), eq(dailyTasks.status, "completed")));
+  await db.update(dailyTasks).set({ boardId: recTeam.boardId, columnId: recTeam.colByKey.todo, teamId: recTeam.id, isOverdue: true })
+    .where(and(eq(dailyTasks.businessId, B), isNull(dailyTasks.columnId), eq(dailyTasks.status, "overdue")));
+
+  const TOTAL_TASKS = STRESS_MODE ? 10_000 : 300;
+  const LABELS_POOL = ["screening", "urgent-client", "fresher-drive", "tech-hiring", "follow-up", "interview", "offer"];
+  const COL_KEYS = ["backlog", "todo", "in_progress", "in_review", "done"] as const;
+  const lastPosByCol = new Map<string, string | null>();
+  const dayOffsets = [-13, -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2];
   const taskRows: TaskInsert[] = [];
-  for (let i = 0; i < 40; i++) {
+  const checklistRows: Array<typeof taskChecklistItems.$inferInsert> = [];
+  const commentRows: Array<typeof taskComments.$inferInsert> = [];
+
+  for (let i = 0; i < TOTAL_TASKS; i++) {
     const tt = at(TASKS, i % TASKS.length);
-    const assignee = at(assignees, i % assignees.length);
-    // 26 past tasks, 11 today, 3 upcoming
-    const offset = i < 26 ? at(dayOffsets, i % dayOffsets.length) : i < 37 ? 0 : i - 36;
+    const team = seededTeams[i % seededTeams.length]!;
+    const colKey = COL_KEYS[i % COL_KEYS.length]!;
+    const colId = team.colByKey[colKey]!;
+    const prevPos = lastPosByCol.get(colId) ?? null;
+    const pos = generateKeyBetween(prevPos, null);
+    lastPosByCol.set(colId, pos);
+
+    const offset = at(dayOffsets, i % dayOffsets.length);
     const dateStr = istDate(plus(NOW, offset * DAY));
+    const assigneeId = i % 12 === 0 ? null : at(team.memberIds, i % team.memberIds.length);
     const leadNum = tt.lead ? at(tt.lead, i % tt.lead.length) : null;
     const leadName = leadNum ? at(CANDIDATES, leadNum - 1).name : null;
-    let status: "pending" | "in_progress" | "completed" | "overdue";
-    if (offset < 0) status = i % 5 === 3 ? "overdue" : "completed";
-    else if (offset === 0) status = (["completed", "in_progress", "pending", "pending", "completed", "in_progress"] as const)[i % 6]!;
-    else status = "pending";
+
+    const isDone = colKey === "done";
+    const isOverdue = !isDone && offset < 0 && i % 4 === 0;
+    const status: "pending" | "in_progress" | "completed" | "overdue" = isDone
+      ? "completed"
+      : isOverdue
+        ? "overdue"
+        : colKey === "in_progress" || colKey === "in_review"
+          ? "in_progress"
+          : "pending";
+
     const dueAt = istAt(dateStr, pick([13 * 60, 16 * 60, 18 * 60]));
     const createdAt = istAt(dateStr, 9 * 60 + intBetween(35, 70)) < NOW ? istAt(dateStr, 9 * 60 + intBetween(35, 70)) : ago(30 * MIN);
+    const taskId = did("task");
+
     taskRows.push({
-      id: did("task"),
+      id: taskId,
       businessId: B,
-      title: leadName ? `${tt.title}: ${leadName}` : tt.title,
+      boardId: team.boardId,
+      columnId: colId,
+      position: pos,
+      teamId: team.id,
+      title: leadName ? `${tt.title}: ${leadName}` : `${tt.title} #${i + 1}`,
       description: tt.desc,
-      assignedToUserId: U[assignee].id,
-      assignedByUserId: U[assignerFor(assignee)].id,
+      assignedToUserId: assigneeId,
+      assignedByUserId: team.leadId,
+      reporterId: team.leadId,
       leadId: leadNum ? custIds[leadNum - 1]! : null,
       priority: (["medium", "high", "low", "medium", "urgent", "high"] as const)[i % 6]!,
+      labels: [at(LABELS_POOL, i % LABELS_POOL.length)],
       taskDate: dateStr,
       dueAt,
+      estimateMinutes: [15, 30, 45, 60][i % 4]!,
       status,
-      completedAt: status === "completed" ? (offset === 0 ? ago(between(5, 40) * MIN) : plus(dueAt, -between(20, 180) * MIN)) : null,
-      remarks: status === "completed" ? pick(["Done", "Completed, 8 of 10 reachable", "Shared with client", "Updated in sheet", null]) : status === "overdue" ? "Carried over: candidate not reachable" : null,
+      isOverdue,
+      completedAt: isDone ? (offset === 0 ? ago(between(5, 40) * MIN) : plus(dueAt, -between(20, 180) * MIN)) : null,
+      remarks: isDone ? "Completed and verified" : isOverdue ? "Carried over: candidate not reachable" : null,
       createdAt,
       updatedAt: createdAt,
     });
+
+    if (i < 120) {
+      checklistRows.push(
+        { id: did("chk"), taskId, businessId: B, text: "Verify candidate availability", done: true, position: 0 },
+        { id: did("chk"), taskId, businessId: B, text: "Review CV & expected CTC", done: isDone || i % 2 === 0, position: 1 },
+        { id: did("chk"), taskId, businessId: B, text: "Update pipeline stage", done: isDone, position: 2 },
+      );
+      if (i % 2 === 0) {
+        commentRows.push({
+          id: did("cmt"),
+          taskId,
+          businessId: B,
+          userId: assigneeId ?? team.leadId,
+          body: "Reached out on WhatsApp; awaiting updated resume.",
+          createdAt: ago(between(1, 20) * HOUR),
+        });
+      }
+    }
   }
   await insertChunked(taskRows, (chunk) => db.insert(dailyTasks).values(chunk));
-  for (const t of taskRows.filter((_, i) => i % 9 === 0)) {
+  if (checklistRows.length > 0) await insertChunked(checklistRows, (chunk) => db.insert(taskChecklistItems).values(chunk));
+  if (commentRows.length > 0) await insertChunked(commentRows, (chunk) => db.insert(taskComments).values(chunk));
+  for (const t of taskRows.filter((_, i) => i % 25 === 0)) {
     audits.push({ id: did("audit"), businessId: B, actorId: t.assignedByUserId, actorType: "admin", action: "task_created", targetUserId: t.assignedToUserId, details: { taskId: t.id, title: t.title, demo: true }, createdAt: t.createdAt as Date });
   }
-  console.log(`Inserted ${taskRows.length} daily tasks.`);
+  console.log(`Inserted ${seededTeams.length} teams, ${demoUsers.length} demo users, ${taskRows.length} Kanban tasks.`);
 
   // ── 7. Instagram comment rules + comments ───────────────────────────────────
   const RULES = [

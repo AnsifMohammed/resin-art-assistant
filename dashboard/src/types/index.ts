@@ -518,7 +518,10 @@ export interface AssignResponse {
 // ─── Users (admin only) ────────────────────────────────────────────
 
 /** GET/POST/PATCH /users shape (never includes passwordHash). */
-export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" | "lastLoginAt" | "createdAt">;
+export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" | "lastLoginAt" | "createdAt"> & {
+  managerId?: string | null;
+  teams?: Array<{ id: string; name: string; color: string }>;
+};
 
 export interface UserListResponse {
   users: StaffUser[];
@@ -529,6 +532,7 @@ export interface CreateUserRequest {
   email: string;
   password: string;
   role?: "hr_manager" | "team_lead" | "employee";
+  teamIds?: string[];
 }
 
 export interface UpdateUserRequest {
@@ -937,6 +941,9 @@ export interface SocketEventMap {
   "broadcast:updated": BroadcastUpdatedEvent;
   "ig_comment:new": IgCommentNewEvent;
   "ig_comment:updated": IgCommentUpdatedEvent;
+  "task:created": Record<string, unknown>;
+  "task:updated": Record<string, unknown>;
+  "task:moved": Record<string, unknown>;
   subscribed: SubscribedEvent;
   "subscription:denied": SubscriptionDeniedEvent;
   "subscription:revoked": SubscriptionRevokedEvent;

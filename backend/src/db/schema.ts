@@ -112,7 +112,8 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull(),
   passwordHash: text("password_hash").notNull(),       // argon2id hash
-  role: roleEnum("role").notNull(),                    // "admin" | "staff"
+  role: roleEnum("role").notNull(),                    // "super_admin" | "hr_manager" | "team_lead" | "employee"
+  managerId: text("manager_id"),                       // nullable team lead / HR owner
   active: boolean("active").notNull().default(true),   // false = deactivated
   lastLoginAt: timestamp("last_login_at"),
   createdAt: createdAt(),
@@ -610,24 +611,143 @@ export const attendanceRecords = pgTable("attendance_records", {
   index("attendance_business_date_idx").on(t.businessId, t.workDate),
 ]);
 
+// ─── Teams & Kanban Task System ──────────────────────────────────────────────
+
+export const teams = pgTable("teams", {
+  id: id(),
+  businessId: businessId(),
+  name: text("name").notNull(),
+  description: text("description"),
+  leadUserId: text("lead_user_id").notNull(),
+  color: text("color").notNull().default("#0EA5E9"),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("teams_business_name_idx").on(t.businessId, t.name),
+  index("teams_lead_idx").on(t.leadUserId),
+]);
+
+export const teamMembers = pgTable("team_members", {
+  id: id(),
+  teamId: text("team_id").notNull(),
+  userId: text("user_id").notNull(),
+  businessId: businessId(),
+  joinedAt: timestamp("joined_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("team_members_team_user_idx").on(t.teamId, t.userId),
+  index("team_members_team_idx").on(t.teamId),
+  index("team_members_user_idx").on(t.userId),
+]);
+
+export const taskBoards = pgTable("task_boards", {
+  id: id(),
+  businessId: businessId(),
+  teamId: text("team_id"),
+  name: text("name").notNull(),
+  isDefault: boolean("is_default").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("task_boards_business_team_idx").on(t.businessId, t.teamId),
+]);
+
+export const taskColumns = pgTable("task_columns", {
+  id: id(),
+  boardId: text("board_id").notNull(),
+  businessId: businessId(),
+  name: text("name").notNull(),
+  key: text("key").notNull(),
+  position: integer("position").notNull().default(0),
+  wipLimit: integer("wip_limit"),
+  isDone: boolean("is_done").notNull().default(false),
+  color: text("color").notNull().default("#64748B"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("task_columns_board_pos_idx").on(t.boardId, t.position),
+]);
+
 export const dailyTasks = pgTable("daily_tasks", {
   id: id(),
   businessId: businessId(),
+  boardId: text("board_id"),
+  columnId: text("column_id"),
+  position: text("position").notNull().default("a0"),
+  teamId: text("team_id"),
   title: text("title").notNull(),
   description: text("description"),
-  assignedToUserId: text("assigned_to_user_id").notNull(),
+  assignedToUserId: text("assigned_to_user_id"),
   assignedByUserId: text("assigned_by_user_id").notNull(),
+  reporterId: text("reporter_id"),
   leadId: text("lead_id"),
+  parentTaskId: text("parent_task_id"),
   priority: taskPriorityEnum("priority").notNull().default("medium"),
+  labels: jsonb("labels").$type<string[]>().notNull().default([]),
   taskDate: date("task_date").notNull(),
+  startDate: date("start_date"),
   dueAt: timestamp("due_at"),
+  estimateMinutes: integer("estimate_minutes"),
   status: taskStatusEnum("status").notNull().default("pending"),
+  isOverdue: boolean("is_overdue").notNull().default(false),
   completedAt: timestamp("completed_at"),
+  archivedAt: timestamp("archived_at"),
   remarks: text("remarks"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
   index("daily_tasks_business_date_idx").on(t.businessId, t.taskDate),
   index("daily_tasks_assignee_status_idx").on(t.assignedToUserId, t.status),
+  index("daily_tasks_board_col_pos_idx").on(t.businessId, t.boardId, t.columnId, t.position),
+  index("daily_tasks_assignee_col_idx").on(t.assignedToUserId, t.columnId),
+  index("daily_tasks_team_due_idx").on(t.teamId, t.dueAt),
+  index("daily_tasks_business_archived_idx").on(t.businessId, t.archivedAt),
+]);
+
+export const taskComments = pgTable("task_comments", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  businessId: businessId(),
+  userId: text("user_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index("task_comments_task_created_idx").on(t.taskId, t.createdAt),
+]);
+
+export const taskChecklistItems = pgTable("task_checklist_items", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  businessId: businessId(),
+  text: text("text").notNull(),
+  done: boolean("done").notNull().default(false),
+  position: integer("position").notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [
+  index("task_checklist_task_pos_idx").on(t.taskId, t.position),
+]);
+
+export const taskActivity = pgTable("task_activity", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  businessId: businessId(),
+  actorId: text("actor_id"),
+  action: text("action").notNull(),
+  fromJson: jsonb("from_json").$type<Record<string, unknown>>(),
+  toJson: jsonb("to_json").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+}, (t) => [
+  index("task_activity_task_created_idx").on(t.taskId, t.createdAt),
+]);
+
+export const taskAttachments = pgTable("task_attachments", {
+  id: id(),
+  taskId: text("task_id").notNull(),
+  businessId: businessId(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  createdByUserId: text("created_by_user_id"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("task_attachments_task_idx").on(t.taskId),
 ]);
 

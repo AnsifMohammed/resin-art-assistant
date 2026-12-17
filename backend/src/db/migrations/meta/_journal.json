@@ -134,6 +134,13 @@
       "when": 1797369896202,
       "tag": "0018_purple_thunderbird",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797375192657,
+      "tag": "0019_grey_red_wolf",
+      "breakpoints": true
     }
   ]
 }

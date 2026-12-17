@@ -14,6 +14,7 @@ import {
   BookOpen,
   ClipboardList,
   UserCheck,
+  UsersRound,
   Settings,
   X,
   LogOut,
@@ -41,6 +42,7 @@ export function MobileBottomNav() {
     { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
     { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
     { to: "/users", label: "Users", icon: UserCheck },
+    { to: "/teams", label: "Teams", icon: UsersRound },
     { to: "/settings", label: "Settings", icon: Settings },
   ];
 

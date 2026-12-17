@@ -4,6 +4,7 @@ import type { messages } from "../db/schema.ts";
 import { logger } from "../lib/logger.ts";
 import { checkUserStatus, invalidateUserStatus } from "../lib/userStatus.ts";
 import type { JwtPayload } from "../middleware/authenticate.ts";
+import { getVisibleTeamScope } from "../lib/kanban.ts";
 import { conversationStaffAccess, staffCanAccessConversation } from "./access.ts";
 
 /**
@@ -69,6 +70,18 @@ export interface IgCommentUpdatedPayload {
   action: string;
 }
 
+export interface TaskRealtimePayload {
+  taskId: string;
+  boardId: string | null;
+  columnId: string | null;
+  fromColumnId?: string | null;
+  teamId: string | null;
+  assignedToUserId: string | null;
+  position?: string;
+  title?: string;
+  archived?: boolean;
+}
+
 /** Internal, transport-neutral description of something that happened. */
 export type RealtimeEnvelope =
   | { kind: "message:new"; businessId: string; conversationId: string; message: MessageRow }
@@ -86,6 +99,9 @@ export type RealtimeEnvelope =
   | { kind: "broadcast:updated"; businessId: string; payload: BroadcastUpdatedPayload }
   | { kind: "ig_comment:new"; businessId: string; payload: IgCommentNewPayload }
   | { kind: "ig_comment:updated"; businessId: string; payload: IgCommentUpdatedPayload }
+  | { kind: "task:created"; businessId: string; payload: TaskRealtimePayload }
+  | { kind: "task:updated"; businessId: string; payload: TaskRealtimePayload }
+  | { kind: "task:moved"; businessId: string; payload: TaskRealtimePayload }
   /** Escalation resolved/reassigned: re-check staff message subscriptions for this conversation. */
   | { kind: "access:changed"; businessId: string; conversationId: string }
   | { kind: "user:disconnect"; businessId: string; userId: string };
@@ -210,6 +226,22 @@ export async function deliverLocal(env: RealtimeEnvelope): Promise<void> {
       for (const c of clientsOf(env.businessId, isAdmin)) send(c, env.kind, env.payload);
       return;
 
+    case "task:created":
+    case "task:updated":
+    case "task:moved": {
+      const { teamId, assignedToUserId } = env.payload;
+      const room = teamId ? `team:${teamId}` : null;
+      for (const c of clientsOf(env.businessId)) {
+        const isFull = c.user.role === "super_admin" || c.user.role === "hr_manager";
+        const isAssignee = Boolean(assignedToUserId && c.user.sub === assignedToUserId);
+        const inTeamRoom = Boolean(room && c.subscriptions.has(room));
+        if (isFull || isAssignee || inTeamRoom) {
+          send(c, env.kind, env.payload);
+        }
+      }
+      return;
+    }
+
     case "access:changed":
       return recheckAccess(env);
 
@@ -282,7 +314,21 @@ async function handleFrame(client: ClientConnection, raw: Buffer | string): Prom
   }
   if (type !== "subscribe") return;
 
-  // Only per-conversation message topics need (or accept) a subscription;
+  if (event.startsWith("team:") && event.length > 5) {
+    const teamId = event.slice(5);
+    const scope = await getVisibleTeamScope(client.user);
+    if (!scope.isFullAccess && !(scope.teamIds ?? []).includes(teamId)) {
+      logger.warn({ userId: client.user.sub, teamId }, "User forbidden from subscribing to team room");
+      send(client, "subscription:denied", { event, reason: "forbidden" });
+      return;
+    }
+    if (!clients.has(client.socket)) return;
+    client.subscriptions.add(event);
+    send(client, "subscribed", { event });
+    return;
+  }
+
+  // Only per-conversation message topics or team rooms accept subscriptions;
   // every other event is pushed according to role.
   if (!event.startsWith(MESSAGE_TOPIC_PREFIX) || event.length === MESSAGE_TOPIC_PREFIX.length) {
     send(client, "subscription:denied", { event, reason: "unknown_event" });

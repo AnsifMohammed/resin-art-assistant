@@ -13,6 +13,7 @@ import {
   BookOpen,
   ClipboardList,
   UserCheck,
+  UsersRound,
   Settings,
   Sun,
   Moon,
@@ -57,6 +58,7 @@ const NAV_COMMANDS: NavCommand[] = [
   { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen, adminOnly: true },
   { to: "/audit-log", label: "Audit Log", icon: ClipboardList, adminOnly: true },
   { to: "/users", label: "Users", icon: UserCheck, adminOnly: true },
+  { to: "/teams", label: "Teams", icon: UsersRound, adminOnly: true },
   { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
