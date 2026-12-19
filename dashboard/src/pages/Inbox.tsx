@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { isApiError } from "../api/client.ts";
 import { openOrDownloadCustomerResume } from "../api/customers.ts";
 import { updateConversationTag } from "../api/conversations.ts";
+import { UserPresenceDot, UserStatusMessage } from "../components/presence/PresenceDot.tsx";
 import { CandidateInterviewsSection } from "../components/customers/CandidateInterviewsSection.tsx";
 import { CandidateResumeSection } from "../components/customers/CandidateResumeSection.tsx";
 import { LEAD_STAGE_META, LeadStageSelect } from "../components/shared/LeadStageBadge.tsx";
@@ -468,9 +469,13 @@ function CustomerInsights({
 
       {/* Assigned Recruiter */}
       <div className="space-y-1">
-        <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted">
-          Assigned Recruiter
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted">
+            Assigned Recruiter
+          </label>
+          {c.assignedToUserId && <UserPresenceDot userId={c.assignedToUserId} showLabel />}
+        </div>
+        {c.assignedToUserId && <UserStatusMessage userId={c.assignedToUserId} />}
         {canAssignRecruiter ? (
           <select
             value={c.assignedToUserId ?? ""}

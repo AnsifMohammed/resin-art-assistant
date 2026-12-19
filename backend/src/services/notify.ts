@@ -94,6 +94,7 @@ export async function notifyEscalation(params: NotifyEscalationParams): Promise<
           body: params.lastMessage.slice(0, 100),
           url: `${config.DASHBOARD_URL}/escalations`,
         },
+        { userId: item.userId, businessId: params.businessId },
       );
     } catch (err) {
       logger.error({ err, endpoint: sub.endpoint }, "Failed sending filtered push notification");
@@ -132,6 +133,7 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
   const subs = await db
     .select({
       subscription: pushSubscriptions,
+      userId: users.id,
       userRole: users.role,
       userActive: users.active,
     })
@@ -158,6 +160,7 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
           body: params.text.slice(0, 100),
           url: `${config.DASHBOARD_URL}/ig-comments`,
         },
+        { userId: item.userId, businessId: params.businessId },
       );
     } catch (err) {
       logger.error({ err, endpoint: sub.endpoint }, "Failed sending IG comment push notification");
@@ -190,6 +193,7 @@ export async function notifyTaskEvent(params: {
           body: params.body.slice(0, 120),
           url: `${config.DASHBOARD_URL}${params.url ?? "/tasks"}`,
         },
+        { userId: params.userId, businessId: params.businessId },
       );
     } catch (err) {
       logger.error({ err, userId: params.userId }, "Failed sending task push notification");

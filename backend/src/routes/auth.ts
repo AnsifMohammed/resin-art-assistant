@@ -219,7 +219,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     }
 
     // Only reveal deactivation once the password is proven correct.
-    if (!user.active) {
+    // Blocked (active=false) and soft-deleted accounts are both rejected.
+    if (!user.active || user.deletedAt) {
       await recordLoginEvent(request, {
         businessId: user.businessId,
         userId: user.id,
@@ -295,7 +296,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       throw mfaLocked(reply, accountLimit.reset);
     }
 
-    if (!user.active) {
+    if (!user.active || user.deletedAt) {
       await recordLoginEvent(request, { ...eventBase, success: false, failureReason: "deactivated" });
       throw new AppError(403, "Account deactivated", "ACCOUNT_DEACTIVATED");
     }

@@ -93,6 +93,7 @@ export const queryKeys = {
   },
   presence: {
     all: ["presence"] as const,
+    me: () => [...queryKeys.presence.all, "me"] as const,
     map: () => [...queryKeys.presence.all, "map"] as const,
     summary: (date: string) => [...queryKeys.presence.all, "summary", date] as const,
   },

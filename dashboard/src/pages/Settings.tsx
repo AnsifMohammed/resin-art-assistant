@@ -563,7 +563,7 @@ export default function Settings() {
                 <p className="font-semibold text-text">How Knowvya AI behaves when active:</p>
                 <ul className="list-disc list-inside space-y-1 text-12 text-text-muted">
                   <li>Answers routine candidate questions regarding job openings, eligibility, interview steps, and CV submission.</li>
-                  <li>Escalates custom orders, urgent shipping, and refunds to the owner or staff.</li>
+                  <li>Escalates salary negotiations, offer or visa questions, complaints and anything the assistant is unsure about.</li>
                   <li>Detects candidate language (Tamil / English / Malayalam) and screens role, experience, and salary expectations.</li>
                 </ul>
               </div>

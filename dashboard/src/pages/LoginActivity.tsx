@@ -178,6 +178,18 @@ export default function LoginActivity() {
             <CountChip tone="offline" label="Offline" count={counts.offline} />
           </div>
         </div>
+        {(presence.breakdown.busy > 0 ||
+          presence.breakdown.dnd > 0 ||
+          presence.breakdown.brb > 0 ||
+          presence.breakdown.away > 0) && (
+          <div className="mt-2.5 flex flex-wrap gap-2 text-11 text-text-muted">
+            {presence.breakdown.available > 0 && <span>Available: {presence.breakdown.available}</span>}
+            {presence.breakdown.busy > 0 && <span className="text-rose-600 dark:text-rose-400">Busy: {presence.breakdown.busy}</span>}
+            {presence.breakdown.dnd > 0 && <span className="text-rose-700 dark:text-rose-300 font-medium">DND: {presence.breakdown.dnd}</span>}
+            {presence.breakdown.brb > 0 && <span className="text-amber-600 dark:text-amber-400">BRB: {presence.breakdown.brb}</span>}
+            {presence.breakdown.away > 0 && <span className="text-amber-600 dark:text-amber-400">Away: {presence.breakdown.away}</span>}
+          </div>
+        )}
         {presence.isLoading ? (
           <p className="mt-3 text-12 text-text-muted">Loading…</p>
         ) : sortedPeople.length === 0 ? (
@@ -190,7 +202,12 @@ export default function LoginActivity() {
                 className="flex items-center gap-2 rounded-full border border-border bg-surface-muted/50 py-1 pl-1 pr-3"
               >
                 <Avatar name={p.name} size="sm" />
-                <span className="max-w-[10rem] truncate text-12 font-medium text-text">{p.name}</span>
+                <div className="min-w-0">
+                  <span className="block max-w-[10rem] truncate text-12 font-medium text-text">{p.name}</span>
+                  {p.statusMessage && (p.effectiveStatus ?? p.status) !== "offline" && (
+                    <span className="block max-w-[12rem] truncate text-[10px] text-text-muted">{p.statusMessage}</span>
+                  )}
+                </div>
                 <PresenceDot presence={p} />
               </li>
             ))}

@@ -13,12 +13,12 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useUsers, useCreateUser, useUpdateUser, useResendCredentials } from "../hooks/useUsers.ts";
+import { useUsers, useCreateUser, useResendCredentials } from "../hooks/useUsers.ts";
 import { useTeams } from "../hooks/useTeams.ts";
 import { useAuth } from "../hooks/useAuth.ts";
 import { Avatar } from "../components/shared/Avatar.tsx";
-import { UserPresenceDot } from "../components/presence/PresenceDot.tsx";
-import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
+import { UserPresenceDot, UserStatusMessage } from "../components/presence/PresenceDot.tsx";
+import { BlockedBadge, UserRowActions } from "../components/admin/UserRowActions.tsx";
 import { MfaBadge, ProfileCompletionBadge, UserSecurityActions } from "../components/admin/UserSecurityControls.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { formatRelative, humanize } from "../lib/format.ts";
@@ -50,11 +50,9 @@ export default function UserManagement() {
   const usersQuery = useUsers();
   const teamsQuery = useTeams();
   const createUserMutation = useCreateUser();
-  const updateUserMutation = useUpdateUser();
   const resendCredentialsMutation = useResendCredentials();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [toDeactivate, setToDeactivate] = useState<StaffUser | null>(null);
   const [credentialResult, setCredentialResult] = useState<{
     name: string;
     email: string;
@@ -78,51 +76,6 @@ export default function UserManagement() {
   const sortedStaff = [...staffList].sort(
     (a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)
   );
-
-  const handleToggleActive = (staff: StaffUser) => {
-    if (staff.active) {
-      // Deactivating requires confirmation
-      setToDeactivate(staff);
-    } else {
-      // Reactivating needs no confirmation
-      updateUserMutation.mutate(
-        { id: staff.id, active: true },
-        {
-          onSuccess: () => {
-            toast.success(`${staff.name} reactivated`, {
-              description: "They can now log in to handle escalations.",
-            });
-          },
-          onError: (err) => {
-            toast.error("Couldn't reactivate account", {
-              description: err.message,
-            });
-          },
-        }
-      );
-    }
-  };
-
-  const confirmDeactivate = () => {
-    if (!toDeactivate) return;
-    const target = toDeactivate;
-    updateUserMutation.mutate(
-      { id: target.id, active: false },
-      {
-        onSuccess: () => {
-          toast.success(`${target.name} deactivated`, {
-            description: "They won't be able to sign in.",
-          });
-        },
-        onError: (err) => {
-          toast.error("Couldn't deactivate account", {
-            description: err.message,
-          });
-        },
-      }
-    );
-    setToDeactivate(null);
-  };
 
   const handleOpenAddModal = () => {
     setName("");
@@ -307,7 +260,7 @@ export default function UserManagement() {
           <h2 className="text-base font-bold font-display text-text flex items-center gap-2">
             <span>Staff members</span>
             <span className="text-xs font-normal text-text-muted">
-              ({staffList.filter((s) => s.active).length} active)
+              ({staffList.filter((s) => s.active).length} active, {staffList.filter((s) => !s.active).length} blocked)
             </span>
           </h2>
           <span className="text-xs text-text-muted">
@@ -354,32 +307,35 @@ export default function UserManagement() {
                 <thead className="bg-surface-muted text-text-muted text-xs font-semibold uppercase tracking-wider border-b border-border">
                   <tr>
                     <th className="px-4 py-3">Staff Member</th>
-                    <th className="px-4 py-3">Email Address</th>
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Last Login</th>
                     <th className="px-4 py-3">Profile &amp; Security</th>
-                    <th className="px-4 py-3 text-right">Active Status</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sortedStaff.map((staff) => (
                     <tr
                       key={staff.id}
-                      className="hover:bg-surface-muted/30 transition-colors"
+                      className="hover:bg-surface-muted/30 transition-colors align-top"
                     >
-                      <td className="px-4 py-3">
+                      <td className={`px-4 py-3 ${staff.active ? "" : "opacity-60"}`}>
                         <div className="flex items-center gap-3">
                           <Avatar name={staff.name} size="md" />
-                          <span className="font-semibold text-text text-sm">
-                            {staff.name}
-                          </span>
-                          <UserPresenceDot userId={staff.id} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-text text-sm">
+                                {staff.name}
+                              </span>
+                              <UserPresenceDot userId={staff.id} />
+                            </div>
+                            <UserStatusMessage userId={staff.id} />
+                            <p className="text-xs text-text-muted break-all">{staff.email}</p>
+                          </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-text-muted text-sm">
-                        {staff.email}
-                      </td>
-                      <td className="px-4 py-3">
+                      <td className={`px-4 py-3 ${staff.active ? "" : "opacity-60"}`}>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
                             {humanize(staff.role)}
@@ -395,7 +351,7 @@ export default function UserManagement() {
                           ))}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-text-muted text-sm tabular-nums">
+                      <td className={`px-4 py-3 text-text-muted text-sm tabular-nums ${staff.active ? "" : "opacity-60"}`}>
                         {staff.lastLoginAt ? formatRelative(staff.lastLoginAt) : "Never"}
                       </td>
                       <td className="px-4 py-3">
@@ -420,32 +376,15 @@ export default function UserManagement() {
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-2 justify-end">
-                          <span
-                            className={`text-xs font-medium ${
-                              staff.active ? "text-emerald-600 dark:text-emerald-400" : "text-text-muted"
-                            }`}
-                          >
-                            {staff.active ? "Active" : "Deactivated"}
-                          </span>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={staff.active}
-                            onClick={() => handleToggleActive(staff)}
-                            disabled={updateUserMutation.isPending && updateUserMutation.variables?.id === staff.id}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                              staff.active ? "bg-primary" : "bg-border"
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-xs ${
-                                staff.active ? "translate-x-6" : "translate-x-1"
-                              }`}
-                            />
-                          </button>
-                        </div>
+                      <td className="px-4 py-3">
+                        {staff.active ? (
+                          <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                        ) : (
+                          <BlockedBadge user={staff} />
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <UserRowActions staff={staff} />
                       </td>
                     </tr>
                   ))}
@@ -461,13 +400,14 @@ export default function UserManagement() {
                   className="p-4 rounded-xl border border-border bg-surface shadow-xs space-y-3"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className={`flex items-center gap-3 min-w-0 ${staff.active ? "" : "opacity-60"}`}>
                       <Avatar name={staff.name} size="md" />
                       <div className="min-w-0">
                         <p className="flex items-center gap-1.5 font-semibold text-text text-sm">
                           <span className="truncate">{staff.name}</span>
                           <UserPresenceDot userId={staff.id} />
                         </p>
+                        <UserStatusMessage userId={staff.id} />
                         <p className="text-xs text-text-muted truncate">{staff.email}</p>
                       </div>
                     </div>
@@ -508,31 +448,15 @@ export default function UserManagement() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`font-medium ${
-                          staff.active ? "text-emerald-600 dark:text-emerald-400" : "text-text-muted"
-                        }`}
-                      >
-                        {staff.active ? "Active" : "Deactivated"}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={staff.active}
-                        onClick={() => handleToggleActive(staff)}
-                        disabled={updateUserMutation.isPending && updateUserMutation.variables?.id === staff.id}
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
-                          staff.active ? "bg-primary" : "bg-border"
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                            staff.active ? "translate-x-4.5" : "translate-x-0.5"
-                          }`}
-                        />
-                      </button>
-                    </div>
+                    {staff.active ? (
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                    ) : (
+                      <BlockedBadge user={staff} />
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-border">
+                    <UserRowActions staff={staff} />
                   </div>
                 </div>
               ))}
@@ -756,20 +680,6 @@ export default function UserManagement() {
           </div>
         </div>
       )}
-
-      {/* ─── Deactivate Confirmation Dialog ───────────────────────────────────── */}
-      <ConfirmDialog
-        isOpen={toDeactivate !== null}
-        onClose={() => setToDeactivate(null)}
-        onConfirm={() => {
-          confirmDeactivate();
-          setToDeactivate(null);
-        }}
-        title={`Deactivate ${toDeactivate?.name}?`}
-        description="They won't be able to sign in."
-        confirmLabel="Deactivate"
-        tone="danger"
-      />
 
       {/* ─── Temporary Credentials Modal (when RESEND_API_KEY is unset) ──────── */}
       {credentialResult && (

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import {
   attendanceRecords,
@@ -9,7 +9,8 @@ import {
   users,
 } from "../db/schema.ts";
 import {
-  deriveStatus,
+  deriveEffectiveStatus,
+  effectiveCountBucket,
   getPresenceSettings,
   localDateKey,
   resolveTimezone,
@@ -80,7 +81,7 @@ export async function computeWorkforceLive(opts: {
     db
       .select({ id: users.id, name: users.name, mfaEnabled: users.mfaEnabled })
       .from(users)
-      .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+      .where(and(eq(users.businessId, businessId), eq(users.active, true), isNull(users.deletedAt))),
   ]);
 
   const bizSettings = bizRows[0]?.settings;
@@ -102,6 +103,9 @@ export async function computeWorkforceLive(opts: {
         userId: userPresence.userId,
         lastHeartbeatAt: userPresence.lastHeartbeatAt,
         lastActivityAt: userPresence.lastActivityAt,
+        manualStatus: userPresence.manualStatus,
+        statusMessage: userPresence.statusMessage,
+        manualStatusExpiresAt: userPresence.manualStatusExpiresAt,
       })
       .from(userPresence)
       .where(eq(userPresence.businessId, businessId)),
@@ -134,7 +138,7 @@ export async function computeWorkforceLive(opts: {
         and(
           eq(attendanceRecords.businessId, businessId),
           eq(users.businessId, businessId),
-          eq(users.active, true),
+          eq(users.active, true), isNull(users.deletedAt),
           gte(attendanceRecords.workDate, trendStart),
           lte(attendanceRecords.workDate, todayKey),
           inArray(attendanceRecords.status, ["present", "late"]),
@@ -188,11 +192,12 @@ export async function computeWorkforceLive(opts: {
       .limit(3),
   ]);
 
-  // Presence: derive from timestamps, only for active employees (no row = offline).
+  // Presence: derive effective status (respecting manual status + expiry), bucketed into online/idle/offline.
   const presenceByUser = new Map(presenceRows.map((r) => [r.userId, r]));
   const presence = { online: 0, idle: 0, offline: 0 };
   for (const u of activeUsers) {
-    presence[deriveStatus(now, presenceByUser.get(u.id), presenceSettings)] += 1;
+    const resolved = deriveEffectiveStatus(now, presenceByUser.get(u.id), presenceSettings);
+    presence[effectiveCountBucket(resolved.effectiveStatus)] += 1;
   }
 
   // Attendance

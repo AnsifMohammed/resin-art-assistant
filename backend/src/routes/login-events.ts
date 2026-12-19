@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import { attendanceRecords, loginEvents, users } from "../db/schema.ts";
@@ -107,7 +107,7 @@ export const loginEventRoutes: FastifyPluginAsync = async (app: FastifyInstance)
       db
         .select({ id: users.id, name: users.name, role: users.role, lastLoginAt: users.lastLoginAt })
         .from(users)
-        .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+        .where(and(eq(users.businessId, businessId), eq(users.active, true), isNull(users.deletedAt))),
       db
         .select({
           userId: loginEvents.userId,

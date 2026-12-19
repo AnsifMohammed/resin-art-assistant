@@ -1,13 +1,17 @@
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { businesses, presenceSessions, teamMembers, userPresence } from "../db/schema.ts";
+import { auditLog, businesses, presenceSessions, teamMembers, userPresence } from "../db/schema.ts";
 import { logger } from "./logger.ts";
 import {
+  activeManualPresence,
+  deriveEffectiveStatus,
   deriveStatus,
   getPresenceSettings,
   HEARTBEAT_TTL_MS,
   idleStartMs,
   offlineStartMs,
+  type EffectivePresenceStatus,
+  type ManualStatus,
   type PresenceSettings,
   type PresenceStatus,
 } from "./presence.ts";
@@ -40,12 +44,16 @@ export async function userTeamIds(businessId: string, userId: string): Promise<s
 export async function publishPresenceChange(
   businessId: string,
   userId: string,
-  status: PresenceStatus,
+  status: string,
   teamIds?: string[],
+  manual?: { manualStatus: ManualStatus | null; statusMessage: string | null },
 ): Promise<void> {
   try {
     const teams = teamIds ?? (await userTeamIds(businessId, userId));
-    emitPresenceChanged(businessId, { userId, status }, teams);
+    const payload = manual
+      ? { userId, status, manualStatus: manual.manualStatus, statusMessage: manual.statusMessage }
+      : { userId, status };
+    emitPresenceChanged(businessId, payload, teams);
   } catch (err) {
     logger.error({ err, userId }, "Failed to emit presence:changed");
   }
@@ -142,7 +150,18 @@ export async function recordHeartbeat(
     statusSince: changed || gap || !row?.statusSince ? since : new Date(row.statusSince),
   });
 
-  if (changed) await publishPresenceChange(businessId, userId, status);
+  if (changed) {
+    const active = activeManualPresence(now, row);
+    if (active.manualStatus !== null) {
+      const effective = deriveEffectiveStatus(now, { ...row, lastHeartbeatAt: now, lastActivityAt }, settings);
+      await publishPresenceChange(businessId, userId, effective.effectiveStatus, undefined, {
+        manualStatus: effective.manualStatus,
+        statusMessage: effective.statusMessage,
+      });
+    } else {
+      await publishPresenceChange(businessId, userId, status);
+    }
+  }
   return { status, changed };
 }
 
@@ -173,8 +192,190 @@ export async function recordOffline(
     })
     .where(and(eq(userPresence.userId, userId), eq(userPresence.businessId, businessId)));
 
-  if (changed) await publishPresenceChange(businessId, userId, "offline");
+  if (changed) {
+    const active = activeManualPresence(now, row);
+    if (active.manualStatus !== null) {
+      await publishPresenceChange(businessId, userId, "offline", undefined, {
+        manualStatus: active.manualStatus,
+        statusMessage: active.statusMessage,
+      });
+    } else {
+      await publishPresenceChange(businessId, userId, "offline");
+    }
+  }
   return { status: "offline", changed };
+}
+
+/**
+ * Set or reset a user's manual Teams-style status. Only DND is audited (`presence_status_set`).
+ */
+export async function setManualPresenceStatus(opts: {
+  businessId: string;
+  userId: string;
+  actorRole: string;
+  manualStatus: ManualStatus | null;
+  statusMessage?: string | null;
+  expiresAt?: Date | null;
+  now?: Date;
+}): Promise<{
+  manualStatus: ManualStatus | null;
+  statusMessage: string | null;
+  expiresAt: string | null;
+  automaticStatus: PresenceStatus;
+  effectiveStatus: EffectivePresenceStatus;
+}> {
+  const now = opts.now ?? new Date();
+  const settings = getPresenceSettings(await loadBusinessSettings(opts.businessId));
+
+  const [existing] = await db
+    .select()
+    .from(userPresence)
+    .where(and(eq(userPresence.userId, opts.userId), eq(userPresence.businessId, opts.businessId)));
+
+  const cleanMsg =
+    opts.manualStatus === null
+      ? null
+      : typeof opts.statusMessage === "string" && opts.statusMessage.trim().length > 0
+        ? opts.statusMessage.trim()
+        : null;
+  const cleanExp = opts.manualStatus === null ? null : (opts.expiresAt ?? null);
+  const setAt = opts.manualStatus === null ? null : now;
+
+  let updatedRow: Partial<typeof userPresence.$inferSelect>;
+  if (existing) {
+    await db
+      .update(userPresence)
+      .set({
+        manualStatus: opts.manualStatus,
+        statusMessage: cleanMsg,
+        manualStatusExpiresAt: cleanExp,
+        manualStatusSetAt: setAt,
+      })
+      .where(and(eq(userPresence.userId, opts.userId), eq(userPresence.businessId, opts.businessId)));
+    updatedRow = {
+      ...existing,
+      manualStatus: opts.manualStatus,
+      statusMessage: cleanMsg,
+      manualStatusExpiresAt: cleanExp,
+      manualStatusSetAt: setAt,
+    };
+  } else {
+    const newRow = {
+      userId: opts.userId,
+      businessId: opts.businessId,
+      lastHeartbeatAt: null,
+      lastActivityAt: null,
+      currentStatus: "offline",
+      statusSince: now,
+      manualStatus: opts.manualStatus,
+      statusMessage: cleanMsg,
+      manualStatusExpiresAt: cleanExp,
+      manualStatusSetAt: setAt,
+    };
+    await db.insert(userPresence).values(newRow).onConflictDoNothing();
+    updatedRow = newRow;
+  }
+
+  if (opts.manualStatus === "dnd") {
+    await db.insert(auditLog).values({
+      businessId: opts.businessId,
+      actorId: opts.userId,
+      actorType: opts.actorRole,
+      action: "presence_status_set",
+      targetUserId: opts.userId,
+      details: {
+        manualStatus: "dnd",
+        hasMessage: Boolean(cleanMsg),
+        expiresAt: cleanExp ? cleanExp.toISOString() : null,
+      },
+    });
+  }
+
+  const effective = deriveEffectiveStatus(now, updatedRow as any, settings);
+  await publishPresenceChange(opts.businessId, opts.userId, effective.effectiveStatus, undefined, {
+    manualStatus: effective.manualStatus,
+    statusMessage: effective.statusMessage,
+  });
+
+  return {
+    manualStatus: effective.manualStatus,
+    statusMessage: effective.statusMessage,
+    expiresAt: effective.expiresAt ? effective.expiresAt.toISOString() : null,
+    automaticStatus: effective.automaticStatus,
+    effectiveStatus: effective.effectiveStatus,
+  };
+}
+
+/** Check whether a user currently has an active (non-expired) Do Not Disturb status. */
+export async function isUserInDnd(
+  businessId: string,
+  userId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      manualStatus: userPresence.manualStatus,
+      statusMessage: userPresence.statusMessage,
+      manualStatusExpiresAt: userPresence.manualStatusExpiresAt,
+    })
+    .from(userPresence)
+    .where(and(eq(userPresence.userId, userId), eq(userPresence.businessId, businessId)));
+  if (!row) return false;
+  return activeManualPresence(now, row).manualStatus === "dnd";
+}
+
+/** Clear expired manual statuses across all businesses and emit presence:changed. */
+export async function sweepExpiredManualStatuses(now: Date = new Date()): Promise<number> {
+  const expiredCandidates = await db
+    .select()
+    .from(userPresence)
+    .where(lte(userPresence.manualStatusExpiresAt, now));
+
+  const expired = expiredCandidates.filter(
+    (r) =>
+      r.manualStatus !== null &&
+      r.manualStatus !== undefined &&
+      r.manualStatusExpiresAt !== null &&
+      new Date(r.manualStatusExpiresAt).getTime() <= now.getTime(),
+  );
+  if (expired.length === 0) return 0;
+
+  const bizIds = [...new Set(expired.map((r) => r.businessId))];
+  const bizRows = await db
+    .select({ id: businesses.id, settings: businesses.settings })
+    .from(businesses)
+    .where(inArray(businesses.id, bizIds));
+  const settingsByBiz = new Map(bizRows.map((b) => [b.id, getPresenceSettings(b.settings)]));
+
+  let clearedCount = 0;
+  for (const row of expired) {
+    try {
+      await db
+        .update(userPresence)
+        .set({
+          manualStatus: null,
+          statusMessage: null,
+          manualStatusExpiresAt: null,
+          manualStatusSetAt: null,
+        })
+        .where(and(eq(userPresence.userId, row.userId), eq(userPresence.businessId, row.businessId)));
+
+      const settings = settingsByBiz.get(row.businessId) ?? getPresenceSettings({});
+      const next = deriveEffectiveStatus(
+        now,
+        { ...row, manualStatus: null, statusMessage: null, manualStatusExpiresAt: null },
+        settings,
+      );
+      await publishPresenceChange(row.businessId, row.userId, next.effectiveStatus, undefined, {
+        manualStatus: null,
+        statusMessage: null,
+      });
+      clearedCount++;
+    } catch (err) {
+      logger.error({ err, userId: row.userId }, "Failed to clear expired manual presence");
+    }
+  }
+  return clearedCount;
 }
 
 /**
@@ -184,52 +385,60 @@ export async function recordOffline(
  */
 export async function sweepStalePresence(now: Date = new Date()): Promise<number> {
   const rows = await db.select().from(userPresence).where(ne(userPresence.currentStatus, "offline"));
-  if (rows.length === 0) {
-    await sweepOrphanSessions(now, new Set());
-    return 0;
-  }
-
-  const bizIds = [...new Set(rows.map((r) => r.businessId))];
-  const bizRows = await db.select({ id: businesses.id, settings: businesses.settings }).from(businesses).where(inArray(businesses.id, bizIds));
-  const settingsByBiz = new Map(bizRows.map((b) => [b.id, getPresenceSettings(b.settings)]));
-
   let changedCount = 0;
   const stillLive = new Set<string>();
-  for (const row of rows) {
-    try {
-      const settings = settingsByBiz.get(row.businessId) ?? getPresenceSettings({});
-      const derived = deriveStatus(now, row, settings);
-      const recorded = row.currentStatus as PresenceStatus;
 
-      if (derived === recorded) {
+  if (rows.length > 0) {
+    const bizIds = [...new Set(rows.map((r) => r.businessId))];
+    const bizRows = await db.select({ id: businesses.id, settings: businesses.settings }).from(businesses).where(inArray(businesses.id, bizIds));
+    const settingsByBiz = new Map(bizRows.map((b) => [b.id, getPresenceSettings(b.settings)]));
+
+    for (const row of rows) {
+      try {
+        const settings = settingsByBiz.get(row.businessId) ?? getPresenceSettings({});
+        const derived = deriveStatus(now, row, settings);
+        const recorded = row.currentStatus as PresenceStatus;
+
+        if (derived === recorded) {
+          if (derived !== "offline") stillLive.add(row.userId);
+          continue;
+        }
+
+        let at = now;
+        if (derived === "offline") {
+          const end = offlineStartMs(row);
+          at = new Date(Math.min(now.getTime(), end ?? now.getTime()));
+        } else if (derived === "idle") {
+          const idleAt = idleStartMs(row, settings);
+          at = new Date(clamp(idleAt ?? now.getTime(), 0, now.getTime()));
+        }
+
+        await reconcileSessions(row.businessId, row.userId, derived, { closeAt: at, openAt: at, now });
+        await db
+          .update(userPresence)
+          .set({ currentStatus: derived, statusSince: at })
+          .where(and(eq(userPresence.userId, row.userId), eq(userPresence.businessId, row.businessId)));
         if (derived !== "offline") stillLive.add(row.userId);
-        continue;
+        changedCount++;
+        const active = activeManualPresence(now, row);
+        if (active.manualStatus !== null) {
+          const effective = deriveEffectiveStatus(now, row, settings);
+          await publishPresenceChange(row.businessId, row.userId, effective.effectiveStatus, undefined, {
+            manualStatus: effective.manualStatus,
+            statusMessage: effective.statusMessage,
+          });
+        } else {
+          await publishPresenceChange(row.businessId, row.userId, derived);
+        }
+      } catch (err) {
+        logger.error({ err, userId: row.userId }, "Presence sweep failed for user");
       }
-
-      let at = now;
-      if (derived === "offline") {
-        const end = offlineStartMs(row);
-        at = new Date(Math.min(now.getTime(), end ?? now.getTime()));
-      } else if (derived === "idle") {
-        const idleAt = idleStartMs(row, settings);
-        at = new Date(clamp(idleAt ?? now.getTime(), 0, now.getTime()));
-      }
-
-      await reconcileSessions(row.businessId, row.userId, derived, { closeAt: at, openAt: at, now });
-      await db
-        .update(userPresence)
-        .set({ currentStatus: derived, statusSince: at })
-        .where(and(eq(userPresence.userId, row.userId), eq(userPresence.businessId, row.businessId)));
-      if (derived !== "offline") stillLive.add(row.userId);
-      changedCount++;
-      await publishPresenceChange(row.businessId, row.userId, derived);
-    } catch (err) {
-      logger.error({ err, userId: row.userId }, "Presence sweep failed for user");
     }
   }
 
   await sweepOrphanSessions(now, stillLive);
-  return changedCount;
+  const expiredManual = await sweepExpiredManualStatuses(now);
+  return changedCount + expiredManual;
 }
 
 /** Sessions younger than this are left alone: a heartbeat may be mid-flight. */

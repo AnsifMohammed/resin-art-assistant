@@ -12,6 +12,7 @@ const CACHE_TTL_MS = 30_000;
 interface UserStatus {
   exists: boolean;
   active: boolean;
+  deleted: boolean;
   businessId: string | null;
 }
 
@@ -22,13 +23,13 @@ async function loadUserStatus(userId: string): Promise<UserStatus> {
   if (cached && cached.expiresAt > Date.now()) return cached.status;
 
   const [row] = await db
-    .select({ active: users.active, businessId: users.businessId })
+    .select({ active: users.active, businessId: users.businessId, deletedAt: users.deletedAt })
     .from(users)
     .where(eq(users.id, userId));
 
   const status: UserStatus = row
-    ? { exists: true, active: row.active === true, businessId: row.businessId ?? null }
-    : { exists: false, active: false, businessId: null };
+    ? { exists: true, active: row.active === true, deleted: row.deletedAt != null, businessId: row.businessId ?? null }
+    : { exists: false, active: false, deleted: false, businessId: null };
 
   cache.set(userId, { status, expiresAt: Date.now() + CACHE_TTL_MS });
   return status;
@@ -41,7 +42,8 @@ export type UserStatusCheck =
 /** Verify a JWT subject still maps to an active user in the JWT's business. */
 export async function checkUserStatus(userId: string, businessId: string): Promise<UserStatusCheck> {
   const status = await loadUserStatus(userId);
-  if (!status.exists) {
+  // Soft-deleted accounts no longer exist as far as sessions are concerned.
+  if (!status.exists || status.deleted) {
     return { ok: false, statusCode: 401, message: "Account not found", code: "ACCOUNT_DEACTIVATED" };
   }
   if (status.businessId !== businessId) {

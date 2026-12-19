@@ -119,6 +119,7 @@ export async function runPeriodicDigest(windowHours = 4): Promise<DigestSummary[
       const subs = await db
         .select({
           subscription: pushSubscriptions,
+          userId: users.id,
           userActive: users.active,
         })
         .from(pushSubscriptions)
@@ -141,6 +142,7 @@ export async function runPeriodicDigest(windowHours = 4): Promise<DigestSummary[
               body,
               url: `${config.DASHBOARD_URL}/inbox`,
             },
+            { userId: item.userId, businessId: biz.id },
           );
         } catch (err) {
           logger.error({ err, endpoint: item.subscription.endpoint }, "Failed sending periodic digest push");

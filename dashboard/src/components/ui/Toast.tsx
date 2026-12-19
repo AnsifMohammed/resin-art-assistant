@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 import { toast as sonner, type ExternalToast } from "sonner";
+import { isDndActive } from "../../lib/dndState.ts";
 
 /**
  * Toast API used by the older pages and RealtimeContext.
  * Rendered by the app-wide sonner <Toaster /> (see main.tsx), so every toast
- * shares the new design. No provider needed.
+ * shares the new design. Suppresses incoming alert toasts when DND is active
+ * (notifications are still recorded in the bell list).
  */
 
 export type ToastVariant = "success" | "error" | "info" | "warning";
@@ -16,6 +18,8 @@ export interface ToastOptions {
   /** ms; 0 = sticky. Default 4000 (errors 6000). */
   duration?: number;
   action?: { label: string; onClick: () => void };
+  /** Explicit user-initiated action feedback bypasses DND suppression. */
+  bypassDnd?: boolean;
 }
 
 type ToastId = string | number;
@@ -26,6 +30,9 @@ interface ToastApi {
 }
 
 function showToast(opts: ToastOptions): ToastId {
+  if (!opts.bypassDnd && opts.variant !== "error" && isDndActive()) {
+    return "suppressed-dnd";
+  }
   const variant = opts.variant ?? "info";
   const duration = opts.duration ?? (variant === "error" ? 6000 : 4000);
   const options: ExternalToast = { duration: duration === 0 ? Number.POSITIVE_INFINITY : duration };

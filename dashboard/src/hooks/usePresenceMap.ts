@@ -2,22 +2,32 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getPresence, getPresenceSummary } from "../api/presence.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
-import type { PresenceCounts, PresenceUser } from "../types/workforce.ts";
+import type { PresenceBreakdown, PresenceCounts, PresenceUser } from "../types/workforce.ts";
 import { useAuth } from "./useAuth.ts";
 
 const EMPTY_COUNTS: PresenceCounts = { online: 0, idle: 0, offline: 0 };
+const EMPTY_BREAKDOWN: PresenceBreakdown = {
+  available: 0,
+  busy: 0,
+  dnd: 0,
+  brb: 0,
+  away: 0,
+  idle: 0,
+  offline: 0,
+};
 
 /**
  * GET /presence, refetched every 30s (and on the realtime `presence:changed` event via usePresence).
- * The backend scopes the result (HR+ everyone, team lead their team, employee only self), so a user
- * without an entry in `map` simply renders no dot. Disabled for employees: nobody else's status is shown to them.
+ * HR+ see everyone, team leads see their team, employees pass `includeTeam=true` to see their own team's
+ * effective Teams-style statuses (never other teams or HR data).
  */
 export function usePresenceMap(opts: { enabled?: boolean } = {}) {
   const { role, isAuthenticated } = useAuth();
-  const enabled = (opts.enabled ?? true) && isAuthenticated && role !== null && role !== "employee";
+  const enabled = (opts.enabled ?? true) && isAuthenticated && role !== null;
+  const includeTeam = role === "employee";
   const query = useQuery({
-    queryKey: queryKeys.presence.map(),
-    queryFn: ({ signal }) => getPresence(signal),
+    queryKey: [...queryKeys.presence.map(), includeTeam ? "team" : "role"] as const,
+    queryFn: ({ signal }) => getPresence(signal, includeTeam ? { includeTeam: true } : undefined),
     enabled,
     refetchInterval: 30_000,
     staleTime: 15_000,
@@ -33,6 +43,7 @@ export function usePresenceMap(opts: { enabled?: boolean } = {}) {
     map,
     users: users ?? [],
     counts: query.data?.counts ?? EMPTY_COUNTS,
+    breakdown: query.data?.breakdown ?? EMPTY_BREAKDOWN,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,

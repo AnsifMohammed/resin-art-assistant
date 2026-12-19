@@ -8,6 +8,7 @@ import { useUpdateUserProfile, useUserProfile } from "../../hooks/useProfile.ts"
 import { cn } from "../../lib/cn.ts";
 import {
   EMPTY_PROFILE_FORM,
+  EXTRA_FIELDS,
   STEP_FIELDS,
   formToInput,
   profileToForm,
@@ -17,7 +18,7 @@ import {
   type ProfileFieldKey,
   type ProfileFormValues,
 } from "../../lib/profile.ts";
-import { ContactFields, CompletionMeter, PersonalFields, WorkFields } from "../profile/ProfileFields.tsx";
+import { ContactFields, CompletionMeter, MoreAboutYouFields, PersonalFields, WorkFields } from "../profile/ProfileFields.tsx";
 import { ConfirmDialog } from "../shared/ConfirmDialog.tsx";
 import { ResinSpinner } from "../shared/Loaders.tsx";
 import { Badge } from "../ui/Badge.tsx";
@@ -181,6 +182,7 @@ function UserProfileModal({ user, onClose }: { user: StaffUser; onClose: () => v
     const keys = [...STEP_FIELDS.personal, ...STEP_FIELDS.contact, ...STEP_FIELDS.work];
     const found = validateFields(values, keys);
     for (const k of keys) if (values[k].trim() === "") delete found[k];
+    Object.assign(found, validateFields(values, EXTRA_FIELDS));
     if (Object.keys(found).length > 0) {
       setErrors(found);
       setFormError("Please fix the highlighted fields.");
@@ -239,6 +241,7 @@ function UserProfileModal({ user, onClose }: { user: StaffUser; onClose: () => v
             <legend className="mb-2 text-sm font-semibold text-text">Work</legend>
             <WorkFields values={values} errors={errors} onChange={onChange} employeeCodeEditable />
           </fieldset>
+          <MoreAboutYouFields values={values} errors={errors} onChange={onChange} />
           {formError && (
             <p role="alert" className="rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm font-medium text-danger">
               {formError}

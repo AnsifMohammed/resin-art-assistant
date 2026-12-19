@@ -68,6 +68,20 @@ const DEPARTMENT_BY_ROLE: Record<string, string> = {
   employee: "Recruitment",
 };
 
+const BLOOD_GROUPS = ["O+", "B+", "A+", "AB+", "O-", "A-", "B-", "AB-"];
+const MARITAL = ["Single", "Married", "Single", "Married", "Single", "Married"];
+const QUALIFICATIONS = ["MBA (HR)", "B.Com", "BBA", "MBA (Marketing)", "B.Tech", "MSW", "B.Sc", "MCA"];
+const EMPLOYMENT_TYPES = ["full_time", "full_time", "full_time", "contract", "full_time", "intern", "part_time", "full_time"];
+const WORK_LOCATIONS = ["Kochi Office", "Remote", "Coimbatore Office", "Hybrid - Kochi", "Chennai Office"];
+const SKILLS = [
+  "Talent sourcing, Boolean search, Screening",
+  "Negotiation, Client handling, CRM",
+  "Interview coordination, Excel, Communication",
+  "Payroll basics, Onboarding, Policy drafting",
+  "Lead generation, Cold outreach, Presentations",
+];
+const PREVIOUS_EMPLOYERS = ["Randstad India", "TeamLease Services", "Quess Corp", "Infosys BPM", "Naukri (Info Edge)", "Freshers"];
+
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function run(db: Db, businessId: string): Promise<void> {
@@ -132,6 +146,18 @@ export async function run(db: Db, businessId: string): Promise<void> {
         ? teamName.replace(/\b\w/g, (c) => c.toUpperCase())
         : (DEPARTMENT_BY_ROLE[u.role] ?? "Operations"),
       joiningDate: isoDate(new Date(now - joinedDaysAgo * DAY)),
+      alternatePhone: `+91${9400300000 + i * 4817}`,
+      personalEmail: `employee${i + 1}.personal@example.com`,
+      bloodGroup: BLOOD_GROUPS[i % BLOOD_GROUPS.length]!,
+      maritalStatus: MARITAL[i % MARITAL.length]!,
+      qualification: QUALIFICATIONS[i % QUALIFICATIONS.length]!,
+      yearsOfExperience: 1 + ((i * 3) % 12),
+      employmentType: EMPLOYMENT_TYPES[i % EMPLOYMENT_TYPES.length]!,
+      workLocation: WORK_LOCATIONS[i % WORK_LOCATIONS.length]!,
+      skills: SKILLS[i % SKILLS.length]!,
+      linkedinUrl: `https://www.linkedin.com/in/knowvya-demo-${i + 1}`,
+      previousEmployer: PREVIOUS_EMPLOYERS[i % PREVIOUS_EMPLOYERS.length]!,
+      noticePeriodDays: [0, 15, 30, 45, 60, 90][i % 6]!,
     };
 
     const current = existingByUser.get(u.id);

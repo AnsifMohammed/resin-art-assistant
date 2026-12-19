@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { randomBytes } from "node:crypto";
 import argon2 from "argon2";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { db } from "../db/index.ts";
@@ -11,9 +11,9 @@ import { newId } from "../lib/kanban.ts";
 import { getProfileCompletions } from "../lib/profile.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireHROrAbove } from "../middleware/requireHROrAbove.ts";
-import { requireSuperAdmin } from "../middleware/requireSuperAdmin.ts";
 import { requireTeamLeadOrAbove } from "../middleware/requireTeamLeadOrAbove.ts";
 import { invalidateUserStatus } from "../lib/userStatus.ts";
+import { recordOffline } from "../lib/presenceStore.ts";
 import { disconnectUserEverywhere } from "../realtime/events.ts";
 import { sendStaffWelcome } from "../services/email.ts";
 
@@ -29,6 +29,8 @@ function toPublicUser(u: UserRow) {
     active: u.active,
     mustChangePassword: Boolean(u.mustChangePassword),
     lastLoginAt: u.lastLoginAt ?? null,
+    blockedReason: u.blockedReason ?? null,
+    blockedAt: u.blockedAt ? new Date(u.blockedAt).toISOString() : null,
     createdAt: u.createdAt,
   };
 }
@@ -53,7 +55,36 @@ function generateTemporaryPassword(length = 12): string {
 
 const updateUserSchema = z.object({
   active: z.boolean(),
+  reason: z.string().trim().max(300).optional(),
 });
+
+const deleteUserSchema = z.object({
+  confirmEmail: z.string().trim().min(1),
+});
+
+type ActorRole = "super_admin" | "hr_manager" | "team_lead" | "employee";
+
+/**
+ * Block/delete hierarchy: nobody acts on themselves; hr_manager may only act
+ * on team_lead and employee; super_admin may act on anyone else.
+ */
+function assertCanManage(
+  actor: { sub: string; role: ActorRole },
+  target: { id: string; role: string },
+  verb: "block" | "delete",
+): void {
+  if (actor.sub === target.id) {
+    throw new AppError(403, `You cannot ${verb} your own account`, "CANNOT_TARGET_SELF");
+  }
+  if (actor.role === "super_admin") return;
+  if (actor.role === "hr_manager" && (target.role === "team_lead" || target.role === "employee")) return;
+  throw new AppError(403, `You are not allowed to ${verb} this user`, "FORBIDDEN");
+}
+
+/** "jo***" style mask for audit details. */
+function maskEmail(email: string): string {
+  return `${email.slice(0, 2)}***`;
+}
 
 export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /users - List staff members only (never admins)
@@ -72,6 +103,8 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           managerId: users.managerId,
           mfaEnabled: users.mfaEnabled,
           mfaRequired: users.mfaRequired,
+          blockedReason: users.blockedReason,
+          blockedAt: users.blockedAt,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -79,6 +112,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           and(
             eq(users.businessId, request.user.businessId),
             ne(users.role, "super_admin"),
+            isNull(users.deletedAt),
           ),
         )
         .orderBy(desc(users.createdAt));
@@ -106,6 +140,8 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       return {
         users: staffList.map((u) => ({
           ...u,
+          blockedReason: u.blockedReason ?? null,
+          blockedAt: u.blockedAt ? new Date(u.blockedAt).toISOString() : null,
           profileCompletion: completions.get(u.id) ?? 0,
           teams: teamsByUser.get(u.id) ?? [],
         })),
@@ -227,10 +263,10 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // PATCH /users/:id - Deactivate or reactivate user (Super Admin only)
+  // PATCH /users/:id - Block (active:false, optional reason) or unblock (HR+; hierarchy enforced)
   app.patch<{ Params: { id: string } }>(
     "/users/:id",
-    { preHandler: [authenticate, requireSuperAdmin] },
+    { preHandler: [authenticate, requireHROrAbove] },
     async (request) => {
       const { id } = request.params;
       const businessId = request.user.businessId;
@@ -241,6 +277,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       const { active } = parsed.data;
+      const reason = parsed.data.reason ? parsed.data.reason : null;
 
       const [targetUser] = await db
         .select()
@@ -249,6 +286,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           and(
             eq(users.id, id),
             eq(users.businessId, businessId),
+            isNull(users.deletedAt),
           ),
         );
 
@@ -256,13 +294,15 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         throw new AppError(404, "User not found", "NOT_FOUND");
       }
 
-      if (targetUser.role === "super_admin") {
-        throw new AppError(403, "Cannot modify a super_admin user", "FORBIDDEN");
-      }
+      assertCanManage(request.user, targetUser, "block");
 
       const [updated] = await db
         .update(users)
-        .set({ active })
+        .set(
+          active
+            ? { active: true, blockedReason: null, blockedAt: null, blockedByUserId: null }
+            : { active: false, blockedReason: reason, blockedAt: new Date(), blockedByUserId: request.user.sub },
+        )
         .where(and(eq(users.id, id), eq(users.businessId, businessId)))
         .returning();
 
@@ -271,7 +311,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // Take effect immediately: drop the cached status and, on
-      // deactivation, close the user's open realtime connections.
+      // blocking, close the user's open realtime connections.
       invalidateUserStatus(id);
       if (!active) disconnectUserEverywhere(businessId, id);
 
@@ -279,12 +319,93 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         businessId,
         actorId: request.user.sub,
         actorType: "admin",
-        action: active ? "user_reactivated" : "user_deactivated",
+        action: active ? "user_unblocked" : "user_blocked",
         targetUserId: id,
-        details: { active },
+        details: { reason },
       });
 
       return { user: toPublicUser(updated) };
+    },
+  );
+
+  // DELETE /users/:id - Soft delete (HR+; hierarchy enforced; body { confirmEmail })
+  app.delete<{ Params: { id: string } }>(
+    "/users/:id",
+    { preHandler: [authenticate, requireHROrAbove] },
+    async (request) => {
+      const { id } = request.params;
+      const businessId = request.user.businessId;
+
+      const parsed = deleteUserSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        throw new AppError(400, "confirmEmail is required", "VALIDATION_ERROR");
+      }
+
+      const [targetUser] = await db
+        .select()
+        .from(users)
+        .where(and(eq(users.id, id), eq(users.businessId, businessId), isNull(users.deletedAt)));
+
+      if (!targetUser) {
+        throw new AppError(404, "User not found", "NOT_FOUND");
+      }
+
+      assertCanManage(request.user, targetUser, "delete");
+
+      if (parsed.data.confirmEmail.toLowerCase() !== targetUser.email.toLowerCase()) {
+        throw new AppError(400, "Confirmation email does not match this user", "CONFIRM_MISMATCH");
+      }
+
+      if (targetUser.role === "super_admin") {
+        const admins = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.businessId, businessId),
+              eq(users.role, "super_admin"),
+              eq(users.active, true),
+              isNull(users.deletedAt),
+            ),
+          );
+        if (admins.filter((a) => a.id !== id).length === 0) {
+          throw new AppError(409, "Cannot delete the last active super_admin", "LAST_SUPER_ADMIN");
+        }
+      }
+
+      const now = new Date();
+      await db
+        .update(users)
+        .set({
+          active: false,
+          deletedAt: now,
+          deletedByUserId: request.user.sub,
+          email: `deleted+${id}@deleted.invalid`,
+          mfaEnabled: false,
+          mfaSecretEncrypted: null,
+          mfaRecoveryHashes: [],
+          mfaEnabledAt: null,
+        })
+        .where(and(eq(users.id, id), eq(users.businessId, businessId)));
+
+      invalidateUserStatus(id);
+      disconnectUserEverywhere(businessId, id);
+      try {
+        await recordOffline(businessId, id, now);
+      } catch (err) {
+        request.log.warn({ err, userId: id }, "presence offline on delete failed");
+      }
+
+      await db.insert(auditLog).values({
+        businessId,
+        actorId: request.user.sub,
+        actorType: "admin",
+        action: "user_deleted",
+        targetUserId: id,
+        details: { name: targetUser.name, role: targetUser.role, emailBefore: maskEmail(targetUser.email) },
+      });
+
+      return { ok: true };
     },
   );
 

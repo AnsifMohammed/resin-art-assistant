@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createUser, listUsers, resendUserCredentials, updateUser } from "../api/users.ts";
+import { createUser, deleteUser, listUsers, resendUserCredentials, updateUser } from "../api/users.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
 import type { CreateUserRequest, UserListResponse } from "../types/index.ts";
 
@@ -31,7 +31,8 @@ export function useCreateUser() {
 export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, active }: { id: string; active: boolean }) => updateUser(id, { active }),
+    mutationFn: ({ id, active, reason }: { id: string; active: boolean; reason?: string | undefined }) =>
+      updateUser(id, reason ? { active, reason } : { active }),
     onMutate: async ({ id, active }) => {
       await qc.cancelQueries({ queryKey: queryKeys.users.all });
       const previous = qc.getQueryData<UserListResponse>(queryKeys.users.all);
@@ -47,6 +48,27 @@ export function useUpdateUser() {
       void qc.invalidateQueries({ queryKey: queryKeys.users.all });
       // Deactivated staff may hold assigned escalations.
       void qc.invalidateQueries({ queryKey: queryKeys.escalations.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.presence.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.loginEvents.all });
+    },
+  });
+}
+
+/** HR+: block (active=false, optional reason) or unblock (active=true) a user. */
+export function useBlockUser() {
+  return useUpdateUser();
+}
+
+/** HR+: DELETE /users/:id { confirmEmail } (soft delete). */
+export function useDeleteUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirmEmail }: { id: string; confirmEmail: string }) => deleteUser(id, { confirmEmail }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.users.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.escalations.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.presence.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.loginEvents.all });
     },
   });
 }

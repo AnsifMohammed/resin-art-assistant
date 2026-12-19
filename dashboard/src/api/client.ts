@@ -209,6 +209,6 @@ export const api = {
     apiRequest<T>(path, { ...opts, method: "POST", body }),
   put: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: "PUT", body }),
   patch: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: "PATCH", body }),
-  delete: <T>(path: string) => apiRequest<T>(path, { method: "DELETE" }),
+  delete: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: "DELETE", body }),
   upload: <T>(path: string, formData: FormData, signal?: AbortSignal) => apiUpload<T>(path, formData, signal),
 };

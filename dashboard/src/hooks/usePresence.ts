@@ -44,22 +44,26 @@ export function usePresence(): void {
       lastActivity.current = t;
     };
 
-    const beat = (force = false) => {
+    const beat = async (force = false) => {
       if (disabled.current) return;
       const t = Date.now();
       if (!force && t - lastSent.current < MIN_GAP_MS) return;
       lastSent.current = t;
       const hidden = document.visibilityState === "hidden";
       const active = !hidden && t - lastActivity.current <= ACTIVE_WINDOW_MS;
-      sendHeartbeat(active).catch((err: unknown) => {
+      const res = await sendHeartbeat(active).catch((err: unknown) => {
         // Older backend without presence: stop quietly for this session.
         if (isApiError(err) && (err.status === 404 || err.status === 403)) disabled.current = true;
+        return null;
       });
+      if (res?.status) {
+        void qc.invalidateQueries({ queryKey: queryKeys.presence.me() });
+      }
     };
 
     const onVisibility = () => {
       // Hidden tab: report "not active" right away. Visible again: report current state.
-      beat(document.visibilityState === "hidden");
+      void beat(document.visibilityState === "hidden");
     };
     const onPageHide = () => sendOffline();
 
@@ -67,8 +71,8 @@ export function usePresence(): void {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
 
-    beat(true);
-    const timer = setInterval(() => beat(), HEARTBEAT_MS);
+    void beat(true);
+    const timer = setInterval(() => void beat(), HEARTBEAT_MS);
 
     return () => {
       clearInterval(timer);
@@ -81,5 +85,6 @@ export function usePresence(): void {
   // Someone's status changed: refetch whichever presence queries are mounted.
   useSocketEvent("presence:changed", () => {
     void qc.invalidateQueries({ queryKey: queryKeys.presence.all });
+    void qc.invalidateQueries({ queryKey: queryKeys.analytics.all });
   });
 }

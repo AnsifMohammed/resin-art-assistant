@@ -4,6 +4,7 @@ import { config } from "../config.ts";
 import { db } from "../db/index.ts";
 import { pushSubscriptions } from "../db/schema.ts";
 import { logger } from "../lib/logger.ts";
+import { isUserInDnd } from "../lib/presenceStore.ts";
 
 if (config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY && config.VAPID_EMAIL) {
   webpush.setVapidDetails(
@@ -27,6 +28,12 @@ export interface PushNotificationPayload {
   url: string;
 }
 
+export interface PushTargetOptions {
+  userId?: string;
+  businessId?: string;
+  now?: Date;
+}
+
 export async function sendPushNotification(
   subscription: {
     endpoint: string;
@@ -36,7 +43,16 @@ export async function sendPushNotification(
     };
   },
   payload: PushNotificationPayload,
-): Promise<void> {
+  target?: PushTargetOptions,
+): Promise<boolean> {
+  if (target?.userId && target?.businessId) {
+    const dnd = await isUserInDnd(target.businessId, target.userId, target.now).catch(() => false);
+    if (dnd) {
+      logger.info({ userId: target.userId, url: payload.url }, "Push notification suppressed (DND active)");
+      return false;
+    }
+  }
+
   if (!config.VAPID_PUBLIC_KEY || !config.VAPID_PRIVATE_KEY) {
     if (config.NODE_ENV === "development") {
       logger.info({ payload }, "Push notification logged (VAPID keys unset)");
@@ -46,7 +62,7 @@ export async function sendPushNotification(
         "Push notification logged (VAPID keys unset)",
       );
     }
-    return;
+    return true;
   }
 
   try {
@@ -54,6 +70,7 @@ export async function sendPushNotification(
       subscription as unknown as webpush.PushSubscription,
       JSON.stringify(payload),
     );
+    return true;
   } catch (err: unknown) {
     const status = (err as { statusCode?: number }).statusCode;
     if (status === 410 || status === 404) {
@@ -61,5 +78,6 @@ export async function sendPushNotification(
     } else {
       logger.error({ err, endpoint: subscription.endpoint }, "Failed to deliver push notification");
     }
+    return false;
   }
 }

@@ -6,6 +6,30 @@
 
 export type PresenceStatus = "online" | "idle" | "offline";
 
+export const MANUAL_STATUSES = ["available", "busy", "dnd", "brb", "away", "offline"] as const;
+export type ManualStatus = (typeof MANUAL_STATUSES)[number];
+
+export type EffectivePresenceStatus = "available" | "busy" | "dnd" | "brb" | "away" | "idle" | "offline";
+
+/**
+ * Product decision: employees can also see the effective Teams-style status (not history)
+ * of members of their own team(s) via GET /presence?includeTeam=true and manual realtime updates.
+ */
+export const EMPLOYEE_SEES_OWN_TEAM_PRESENCE = true;
+
+export const MAX_STATUS_MESSAGE_LENGTH = 100;
+export const MAX_MANUAL_STATUS_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const ZERO_EFFECTIVE_BREAKDOWN: Record<EffectivePresenceStatus, number> = {
+  available: 0,
+  busy: 0,
+  dnd: 0,
+  brb: 0,
+  away: 0,
+  idle: 0,
+  offline: 0,
+};
+
 export interface PresenceSettings {
   enabled: boolean;
   /** Minutes without activity (while the heartbeat is alive) before a user counts as idle. */
@@ -121,6 +145,105 @@ function localMidnightUtc(dateKey: string, tz: string): number {
 export function localDayRange(dateKey: string, tz: string): { start: Date; end: Date } {
   const next = new Date(Date.parse(`${dateKey}T00:00:00Z`) + 24 * 3_600_000).toISOString().slice(0, 10);
   return { start: new Date(localMidnightUtc(dateKey, tz)), end: new Date(localMidnightUtc(next, tz)) };
+}
+
+export interface ManualPresenceFields {
+  manualStatus?: string | null | undefined;
+  statusMessage?: string | null | undefined;
+  manualStatusExpiresAt?: Date | string | null | undefined;
+  manualStatusSetAt?: Date | string | null | undefined;
+}
+
+export const isManualStatus = (v: unknown): v is ManualStatus =>
+  typeof v === "string" && (MANUAL_STATUSES as readonly string[]).includes(v);
+
+/**
+ * Inspect manual status + expiry against `now`.
+ * When `now >= manualStatusExpiresAt`, returns null fields and `expired: true`.
+ */
+export function activeManualPresence(
+  now: Date,
+  row: ManualPresenceFields | null | undefined,
+): {
+  manualStatus: ManualStatus | null;
+  statusMessage: string | null;
+  expiresAt: Date | null;
+  expired: boolean;
+} {
+  if (!row || !isManualStatus(row.manualStatus)) {
+    return { manualStatus: null, statusMessage: null, expiresAt: null, expired: false };
+  }
+  const expMs = toMs(row.manualStatusExpiresAt);
+  if (expMs !== null && now.getTime() >= expMs) {
+    return { manualStatus: null, statusMessage: null, expiresAt: null, expired: true };
+  }
+  return {
+    manualStatus: row.manualStatus,
+    statusMessage: typeof row.statusMessage === "string" && row.statusMessage.length > 0 ? row.statusMessage : null,
+    expiresAt: expMs !== null ? new Date(expMs) : null,
+    expired: false,
+  };
+}
+
+/**
+ * Resolve effective Teams-style presence shown to others:
+ * - Automatic Offline (no heartbeat / logged out) ALWAYS shows Offline (and Appear offline forces Offline).
+ * - Otherwise active non-expired manual status wins ("away" shows Away even when active).
+ * - Without manual status, Online -> Available, Idle -> Idle, Offline -> Offline.
+ */
+export function deriveEffectiveStatus(
+  now: Date,
+  row: (PresenceTimestamps & ManualPresenceFields) | null | undefined,
+  settings: PresenceSettings = DEFAULT_PRESENCE_SETTINGS,
+): {
+  automaticStatus: PresenceStatus;
+  manualStatus: ManualStatus | null;
+  statusMessage: string | null;
+  expiresAt: Date | null;
+  effectiveStatus: EffectivePresenceStatus;
+  expired: boolean;
+} {
+  const automaticStatus = deriveStatus(now, row, settings);
+  const active = activeManualPresence(now, row);
+
+  let effectiveStatus: EffectivePresenceStatus;
+  if (automaticStatus === "offline") {
+    effectiveStatus = "offline";
+  } else if (active.manualStatus !== null) {
+    effectiveStatus = active.manualStatus;
+  } else {
+    effectiveStatus = automaticStatus === "online" ? "available" : "idle";
+  }
+
+  return {
+    automaticStatus,
+    manualStatus: active.manualStatus,
+    statusMessage: active.statusMessage,
+    expiresAt: active.expiresAt,
+    effectiveStatus,
+    expired: active.expired,
+  };
+}
+
+/** Collapse an effective status into the legacy 3-bucket {online, idle, offline} summary counters. */
+export function effectiveCountBucket(effectiveStatus: EffectivePresenceStatus): PresenceStatus {
+  if (effectiveStatus === "available" || effectiveStatus === "busy" || effectiveStatus === "dnd") return "online";
+  if (effectiveStatus === "idle" || effectiveStatus === "brb" || effectiveStatus === "away") return "idle";
+  return "offline";
+}
+
+/** Local midnight at the end of `now`'s calendar day in `tz`. */
+export function endOfLocalDay(now: Date, tz: string): Date {
+  return localDayRange(localDateKey(now, tz), tz).end;
+}
+
+/** End of Sunday (start of next Monday 00:00) in `tz`. */
+export function endOfLocalWeek(now: Date, tz: string): Date {
+  const key = localDateKey(now, tz);
+  const dow = new Date(`${key}T00:00:00Z`).getUTCDay(); // 0=Sun..6=Sat
+  const daysToSunday = dow === 0 ? 0 : 7 - dow;
+  const sundayKey = new Date(Date.parse(`${key}T00:00:00Z`) + daysToSunday * 24 * 3_600_000).toISOString().slice(0, 10);
+  return localDayRange(sundayKey, tz).end;
 }
 
 export const isRealDateKey = (key: string): boolean =>

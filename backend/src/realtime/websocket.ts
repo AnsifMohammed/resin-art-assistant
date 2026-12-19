@@ -1,10 +1,13 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import type { WebSocket } from "ws";
-import type { messages } from "../db/schema.ts";
+import { db } from "../db/index.ts";
+import { eq, and } from "drizzle-orm";
+import { teamMembers, type messages } from "../db/schema.ts";
 import { logger } from "../lib/logger.ts";
 import { checkUserStatus, invalidateUserStatus } from "../lib/userStatus.ts";
 import type { JwtPayload } from "../middleware/authenticate.ts";
 import { getVisibleTeamScope } from "../lib/kanban.ts";
+import { EMPLOYEE_SEES_OWN_TEAM_PRESENCE, type ManualStatus } from "../lib/presence.ts";
 import { conversationStaffAccess, staffCanAccessConversation } from "./access.ts";
 
 /**
@@ -84,7 +87,9 @@ export interface TaskRealtimePayload {
 
 export interface PresenceChangedPayload {
   userId: string;
-  status: "online" | "idle" | "offline";
+  status: string;
+  manualStatus?: ManualStatus | null;
+  statusMessage?: string | null;
 }
 
 /** Internal, transport-neutral description of something that happened. */
@@ -121,6 +126,8 @@ interface ClientConnection {
   isAlive: boolean;
   /** Short-lived cache of the teams this (team_lead) user leads, for presence scoping. */
   ledTeams?: { ids: string[]; expiresAt: number };
+  /** Short-lived cache of the teams this employee belongs to, for Teams-style presence scoping. */
+  memberTeams?: { ids: string[]; expiresAt: number };
 }
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -208,9 +215,22 @@ async function ledTeamIds(client: ClientConnection): Promise<string[]> {
   return ids;
 }
 
+async function memberTeamIds(client: ClientConnection): Promise<string[]> {
+  const cached = client.memberTeams;
+  if (cached && cached.expiresAt > Date.now()) return cached.ids;
+  const rows = await db
+    .select({ teamId: teamMembers.teamId })
+    .from(teamMembers)
+    .where(and(eq(teamMembers.businessId, client.user.businessId), eq(teamMembers.userId, client.user.sub)));
+  const ids = rows.map((r) => r.teamId);
+  client.memberTeams = { ids, expiresAt: Date.now() + LED_TEAMS_TTL_MS };
+  return ids;
+}
+
 /**
- * presence:changed goes to HR+ (all) and to team leads whose team contains the
- * user (or who are the user). Employees never receive it.
+ * presence:changed goes to HR+ (all), to team leads whose team contains the user (or self),
+ * and (when EMPLOYEE_SEES_OWN_TEAM_PRESENCE is enabled and a manual status changed/expired)
+ * to employees who share a team with the user (or self).
  */
 async function deliverPresenceChanged(env: Extract<RealtimeEnvelope, { kind: "presence:changed" }>): Promise<void> {
   for (const c of clientsOf(env.businessId, (x) => x.user.role === "super_admin" || x.user.role === "hr_manager")) {
@@ -224,6 +244,17 @@ async function deliverPresenceChanged(env: Extract<RealtimeEnvelope, { kind: "pr
     if (env.teamIds.length === 0) continue;
     const led = await ledTeamIds(c).catch(() => [] as string[]);
     if (env.teamIds.some((t) => led.includes(t))) send(c, "presence:changed", env.payload);
+  }
+  if (EMPLOYEE_SEES_OWN_TEAM_PRESENCE && env.payload.manualStatus !== undefined) {
+    for (const c of clientsOf(env.businessId, (x) => x.user.role === "employee")) {
+      if (c.user.sub === env.payload.userId) {
+        send(c, "presence:changed", env.payload);
+        continue;
+      }
+      if (env.teamIds.length === 0) continue;
+      const mine = await memberTeamIds(c).catch(() => [] as string[]);
+      if (env.teamIds.some((t) => mine.includes(t))) send(c, "presence:changed", env.payload);
+    }
   }
 }
 

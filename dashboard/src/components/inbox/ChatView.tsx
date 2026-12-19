@@ -229,8 +229,8 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
     <section className="flex h-full min-h-0 flex-col bg-surface-muted/30" aria-label={`Conversation with ${name}`}>
       {/* Header */}
       <header className="shrink-0 border-b border-border bg-surface p-2.5 sm:p-3">
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 sm:gap-x-3">
+          <div className="flex min-w-0 flex-1 basis-[240px] items-center gap-2 sm:gap-2.5">
             {onBack && (
               <button
                 type="button"
@@ -257,7 +257,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
                 {name.charAt(0).toUpperCase() || "?"}
               </div>
             )}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               {/* Row 1: Customer Name, Channel, and Handle */}
               <div className="flex items-center gap-1.5 min-w-0">
                 <h2 className="truncate font-outfit text-14 sm:text-15 font-semibold text-text">{name}</h2>
@@ -292,7 +292,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
             {/* Mark Category / Follow-up button */}
             <div className="relative">
               <button

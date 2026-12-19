@@ -552,6 +552,9 @@ export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" |
   profileCompletion?: number;
   mfaEnabled?: boolean;
   mfaRequired?: boolean;
+  /** Set when an HR user blocked the account. */
+  blockedReason?: string | null;
+  blockedAt?: ISODateString | null;
 };
 
 export interface UserListResponse {
@@ -568,6 +571,13 @@ export interface CreateUserRequest {
 
 export interface UpdateUserRequest {
   active: boolean;
+  /** Optional reason stored when blocking (max 300). */
+  reason?: string | undefined;
+}
+
+export interface DeleteUserRequest {
+  /** Must equal the user's email. */
+  confirmEmail: string;
 }
 
 export interface EmailSendStatus {
@@ -990,7 +1000,12 @@ export interface SocketEventMap {
   "task:created": Record<string, unknown>;
   "task:updated": Record<string, unknown>;
   "task:moved": Record<string, unknown>;
-  "presence:changed": { userId: string; status: "online" | "idle" | "offline" };
+  "presence:changed": {
+    userId: string;
+    status: string;
+    manualStatus?: "available" | "busy" | "dnd" | "brb" | "away" | "offline" | null | undefined;
+    statusMessage?: string | null | undefined;
+  };
   subscribed: SubscribedEvent;
   "subscription:denied": SubscriptionDeniedEvent;
   "subscription:revoked": SubscriptionRevokedEvent;
@@ -1830,7 +1845,23 @@ export interface EmployeeProfile {
   joiningDate: string | null;
   photoUrl?: string | null;
   profileCompletedAt?: ISODateString | null;
+  /** Optional "More about you" fields (do not count toward completion). */
+  alternatePhone?: string | null;
+  personalEmail?: string | null;
+  bloodGroup?: string | null;
+  maritalStatus?: string | null;
+  qualification?: string | null;
+  yearsOfExperience?: number | null;
+  employmentType?: EmploymentType | null;
+  workLocation?: string | null;
+  skills?: string | string[] | null;
+  linkedinUrl?: string | null;
+  previousEmployer?: string | null;
+  noticePeriodDays?: number | null;
 }
+
+export const EMPLOYMENT_TYPES = ["full_time", "part_time", "intern", "contract"] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
 /** Editable fields (PUT /profile/me). employeeCode is HR-only (PUT /users/:id/profile). */
 export type ProfileInput = Partial<Omit<EmployeeProfile, "photoUrl" | "profileCompletedAt">>;

@@ -96,6 +96,52 @@ const photoUrl = z.preprocess(
     .optional(),
 );
 
+export const EMPLOYMENT_TYPES = ["full_time", "part_time", "intern", "contract"] as const;
+export const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
+
+const intField = (label: string, max: number) =>
+  z.preprocess(
+    emptyToNull,
+    z
+      .number({ error: `${label} must be a whole number` })
+      .int(`${label} must be a whole number`)
+      .min(0, `${label} must be between 0 and ${max}`)
+      .max(max, `${label} must be between 0 and ${max}`)
+      .nullable()
+      .optional(),
+  );
+
+const personalEmail = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .pipe(z.email("Personal email must be a valid email address"))
+    .nullable()
+    .optional(),
+);
+
+const linkedinUrl = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => {
+      try {
+        const u = new URL(v);
+        const h = u.hostname.toLowerCase();
+        return u.protocol === "https:" && (h === "linkedin.com" || h.endsWith(".linkedin.com"));
+      } catch {
+        return false;
+      }
+    }, "LinkedIn URL must be an https://linkedin.com link")
+    .nullable()
+    .optional(),
+);
+
 const baseShape = {
   phone: phone("Phone"),
   dateOfBirth: dateField("Date of birth", { notFuture: true, minYear: 1900 }),
@@ -114,6 +160,22 @@ const baseShape = {
   department: text(100),
   joiningDate: dateField("Joining date", { minYear: 1990 }),
   photoUrl,
+  // Optional extras: never part of REQUIRED_PROFILE_FIELDS / completion.
+  alternatePhone: phone("Alternate phone"),
+  personalEmail,
+  bloodGroup: z.preprocess(
+    (v) => emptyToNull(typeof v === "string" ? v.trim().toUpperCase() : v),
+    z.enum(BLOOD_GROUPS).nullable().optional(),
+  ),
+  maritalStatus: text(30),
+  qualification: text(120),
+  yearsOfExperience: intField("Years of experience", 60),
+  employmentType: z.preprocess(emptyToNull, z.enum(EMPLOYMENT_TYPES).nullable().optional()),
+  workLocation: text(120),
+  skills: text(500),
+  linkedinUrl,
+  previousEmployer: text(120),
+  noticePeriodDays: intField("Notice period", 365),
 };
 
 /**
@@ -180,6 +242,18 @@ export function toPublicProfile(row: ProfileRow) {
     department: row.department ?? null,
     joiningDate: row.joiningDate ?? null,
     photoUrl: row.photoUrl ?? null,
+    alternatePhone: row.alternatePhone ?? null,
+    personalEmail: row.personalEmail ?? null,
+    bloodGroup: row.bloodGroup ?? null,
+    maritalStatus: row.maritalStatus ?? null,
+    qualification: row.qualification ?? null,
+    yearsOfExperience: row.yearsOfExperience ?? null,
+    employmentType: row.employmentType ?? null,
+    workLocation: row.workLocation ?? null,
+    skills: row.skills ?? null,
+    linkedinUrl: row.linkedinUrl ?? null,
+    previousEmployer: row.previousEmployer ?? null,
+    noticePeriodDays: row.noticePeriodDays ?? null,
     profileCompletedAt: row.profileCompletedAt ?? null,
     updatedAt: row.updatedAt ?? null,
   };

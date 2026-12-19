@@ -8,10 +8,11 @@ import { roleHome } from "../guards/roleHome.ts";
 import { SabaLogo } from "../components/shared/SabaLogo.tsx";
 import { ResinSpinner } from "../components/shared/Loaders.tsx";
 import { Button } from "../components/ui/Button.tsx";
-import { ContactFields, PersonalFields, WorkFields } from "../components/profile/ProfileFields.tsx";
+import { ContactFields, MoreAboutYouFields, PersonalFields, WorkFields } from "../components/profile/ProfileFields.tsx";
 import { cn } from "../lib/cn.ts";
 import {
   EMPTY_PROFILE_FORM,
+  EXTRA_FIELDS,
   STEP_FIELDS,
   formToInput,
   profileToForm,
@@ -92,13 +93,15 @@ export default function Onboarding() {
 
   async function finish() {
     const allKeys = [...STEP_FIELDS.personal, ...STEP_FIELDS.contact, ...STEP_FIELDS.work];
-    const allErrors = validateFields(values, allKeys);
+    // Optional "More about you" fields: only format-checked when filled in.
+    const allErrors = { ...validateFields(values, allKeys), ...validateFields(values, EXTRA_FIELDS) };
     if (Object.keys(allErrors).length > 0) {
       setErrors(allErrors);
       const first = (["personal", "contact", "work"] as const).findIndex((k) =>
         STEP_FIELDS[k].some((f) => allErrors[f]),
       );
       if (first >= 0) setStep(first);
+      else setStep(STEPS.length - 1);
       return;
     }
     setFormError(null);
@@ -220,6 +223,11 @@ export default function Onboarding() {
             {current.key === "personal" && <PersonalFields values={values} errors={errors} onChange={onChange} />}
             {current.key === "contact" && <ContactFields values={values} errors={errors} onChange={onChange} />}
             {current.key === "work" && <WorkFields values={values} errors={errors} onChange={onChange} />}
+            {current.key === "work" && (
+              <div className="mt-5">
+                <MoreAboutYouFields values={values} errors={errors} onChange={onChange} />
+              </div>
+            )}
 
             {formError && (
               <p role="alert" className="mt-4 rounded-lg border border-danger/20 bg-danger/10 p-3 text-sm font-medium text-danger">

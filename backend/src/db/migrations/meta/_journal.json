@@ -155,6 +155,20 @@
       "when": 1797675892233,
       "tag": "0021_legal_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797677897367,
+      "tag": "0022_bumpy_lily_hollister",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797678214683,
+      "tag": "0023_nebulous_lily_hollister",
+      "breakpoints": true
     }
   ]
 }

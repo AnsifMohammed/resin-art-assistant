@@ -80,7 +80,7 @@ export const teamRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           })
           .from(teamMembers)
           .innerJoin(users, eq(teamMembers.userId, users.id))
-          .where(and(eq(teamMembers.businessId, businessId), inArray(teamMembers.teamId, teamIds))),
+          .where(and(eq(teamMembers.businessId, businessId), inArray(teamMembers.teamId, teamIds), isNull(users.deletedAt))),
         db
           .select({
             teamId: dailyTasks.teamId,
@@ -283,7 +283,7 @@ export const teamRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const validUsers = await db
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.businessId, businessId), inArray(users.id, parsed.data.userIds)));
+        .where(and(eq(users.businessId, businessId), inArray(users.id, parsed.data.userIds), isNull(users.deletedAt)));
       const validIds = validUsers.map((u) => u.id);
       if (validIds.length === 0) {
         throw new AppError(400, "No valid users provided", "VALIDATION_ERROR");

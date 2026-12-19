@@ -118,6 +118,8 @@ export default function Analytics() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  // GET /audit-log is super_admin only, so the Recent Activity card is hidden for other roles.
+  const showRecentActivity = user?.role === "super_admin";
 
   const [range, setRange] = useState<DateRange>(() => presetRange("7d"));
   const [pickerPreset, setPickerPreset] = useState<RangePreset>("7d");
@@ -632,14 +634,16 @@ export default function Analytics() {
       </div>
 
       {/* ─── Row 3: 2 Cards (64% Workforce & Tasks, 36% Recent Activity) ─────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+      <div className={`grid grid-cols-1 ${showRecentActivity ? "lg:grid-cols-[64fr_36fr]" : ""} gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0`}>
         <div className="min-w-0 flex flex-col h-[400px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
           <WorkforceLiveCard live={workforceLive} workforce={workforce} taskSummary={taskSummary} />
         </div>
 
-        <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <RecentActivityCard />
-        </div>
+        {showRecentActivity && (
+          <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+            <RecentActivityCard />
+          </div>
+        )}
       </div>
 
       {/* ─── People Messaged Modal ────────────────────────────────────────── */}

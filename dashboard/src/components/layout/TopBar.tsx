@@ -9,10 +9,7 @@ import {
   Sun,
   Moon,
   Palette,
-  ChevronDown,
   LogOut as LogOutIcon,
-  UserCircle,
-  KeyRound,
   Sparkles,
   Maximize,
   Minimize,
@@ -31,9 +28,9 @@ import { usePushNotifications } from "../../hooks/usePushNotifications.ts";
 import { useSocket } from "../../hooks/useSocket.ts";
 import { escalationReasonLabel } from "../../lib/escalationReasons.ts";
 import { customerLabel, formatRelative } from "../../lib/format.ts";
-import { Avatar } from "../shared/Avatar.tsx";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
-import { RoleBadge } from "../shared/StatusBadge.tsx";
+import { StatusTrackerMenu } from "../presence/StatusTrackerMenu.tsx";
+import { TeamStatusPopover } from "../presence/TeamStatusPopover.tsx";
 import type { AutomationControl } from "./AppShell.tsx";
 import { usePageTitleValue } from "./PageTitle.tsx";
 
@@ -453,17 +450,21 @@ function NotificationsMenu() {
                 >
                   Escalations →
                 </button>
-                <span className="text-text-muted text-[10px]">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    navigate("/orders");
-                  }}
-                  className="text-xs font-semibold text-primary-text hover:underline cursor-pointer"
-                >
-                  Orders →
-                </button>
+                {ECOMMERCE_ENABLED && (
+                  <>
+                    <span className="text-text-muted text-[10px]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        navigate("/orders");
+                      }}
+                      className="text-xs font-semibold text-primary-text hover:underline cursor-pointer"
+                    >
+                      Orders →
+                    </button>
+                  </>
+                )}
               </div>
               {(push.state === "prompt" || push.state === "error") && (
                 <button
@@ -519,11 +520,10 @@ function FullscreenToggle() {
 export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, role, isAdmin, logout } = useAuth();
-  const { theme, resolvedTheme, setTheme, toggleTheme } = useTheme();
+  const { role, isAdmin } = useAuth();
+  const { theme, resolvedTheme, toggleTheme } = useTheme();
   const pageTitle = usePageTitleValue();
 
-  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const hrStatus = useHRStatus();
   const checkIn = useCheckIn();
   const checkOut = useCheckOut();
@@ -641,6 +641,9 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
           </button>
         )}
 
+        {/* Team Status Popover (Teams-style colleague status) */}
+        <TeamStatusPopover />
+
         {/* Notification Bell */}
         <NotificationsMenu />
 
@@ -677,91 +680,8 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
           <FullscreenToggle />
         </div>
 
-        {/* Avatar Menu */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setAvatarMenuOpen(!avatarMenuOpen)}
-            className="flex items-center gap-1 sm:gap-1.5 p-0.5 sm:p-1 rounded-full hover:bg-surface-muted transition cursor-pointer"
-            aria-label="Open profile menu"
-          >
-            <Avatar name={user?.name ?? "?"} size="sm" showOnline />
-            <ChevronDown size={14} className="text-text-muted hidden sm:inline" />
-          </button>
-
-          {avatarMenuOpen && (
-            <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl saba-card p-3 shadow-xl border border-border z-50">
-              {/* User info (from the backend) */}
-              <div className="flex items-center gap-3 pb-3 border-b border-border">
-                <Avatar name={user?.name ?? "?"} size="md" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-text truncate">{user?.name}</p>
-                  {user?.email && <p className="text-xs text-text-muted truncate">{user.email}</p>}
-                </div>
-                {role && <RoleBadge role={role} />}
-              </div>
-
-              {/* Theme Selector */}
-              <div className="py-2.5 border-b border-border">
-                <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5">Theme</p>
-                <div className="grid grid-cols-3 gap-1">
-                  {(["light", "dark", "system"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTheme(t)}
-                      className={`capitalize px-2 py-1 rounded text-xs transition ${theme === t
-                        ? "bg-surface-muted font-bold text-text border border-border"
-                        : "text-text-muted hover:text-text"
-                        }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* My Profile */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarMenuOpen(false);
-                  navigate("/profile");
-                }}
-                className="w-full mt-2 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-text hover:bg-surface-muted transition"
-              >
-                <UserCircle size={14} />
-                <span>My profile &amp; security</span>
-              </button>
-
-              {/* Change Password */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarMenuOpen(false);
-                  navigate("/change-password");
-                }}
-                className="w-full mt-1 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-text hover:bg-surface-muted transition"
-              >
-                <KeyRound size={14} />
-                <span>Change password</span>
-              </button>
-
-              {/* Log Out */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarMenuOpen(false);
-                  void logout();
-                }}
-                className="w-full mt-2 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-danger hover:bg-rose-500/10 transition"
-              >
-                <LogOutIcon size={14} />
-                <span>Log out</span>
-              </button>
-            </div>
-          )}
-        </div>
+        {/* Teams-style Status Tracker & Profile Menu */}
+        <StatusTrackerMenu />
       </div>
     </header>
   );

@@ -311,7 +311,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             attendanceRecords,
             and(eq(attendanceRecords.userId, users.id), eq(attendanceRecords.workDate, todayIst)),
           )
-          .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+          .where(and(eq(users.businessId, businessId), eq(users.active, true), isNull(users.deletedAt))),
 
         // Task completion summary
         db
@@ -585,7 +585,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         db
           .select({ id: users.id, name: users.name, role: users.role, active: users.active })
           .from(users)
-          .where(and(eq(users.businessId, businessId), eq(users.active, true))),
+          .where(and(eq(users.businessId, businessId), eq(users.active, true), isNull(users.deletedAt))),
         db
           .select()
           .from(attendanceRecords)

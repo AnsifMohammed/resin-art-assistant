@@ -108,6 +108,20 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    offs.push(
+      transport.on("task:created", (e) => {
+        void qc.invalidateQueries({ queryKey: ["tasks"] });
+        if (e.assignedToUserId === userId) {
+          toast({
+            variant: "info",
+            title: "New task assigned to you",
+            ...(typeof e.title === "string" && e.title ? { description: e.title } : {}),
+            action: { label: "View", onClick: () => navigate("/tasks") },
+          });
+        }
+      }),
+    );
+
     if (role !== "employee") {
       // State/tag changes also move items in and out of the escalation queue (escalate, resolve).
       offs.push(

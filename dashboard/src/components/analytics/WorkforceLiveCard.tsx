@@ -11,7 +11,9 @@ import {
   Users,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { usePresenceMap } from "../../hooks/usePresenceMap.ts";
 import { cn } from "../../lib/cn.ts";
+import { StatusBadgeDot } from "../presence/PresenceDot.tsx";
 import { formatClock } from "../../lib/workforce.ts";
 import type { AnalyticsResponse } from "../../types/index.ts";
 import type { WorkforceLive } from "../../types/workforce.ts";
@@ -199,6 +201,7 @@ function TaskPanel({ taskSummary, onOpenTasks }: { taskSummary: NonNullable<Prop
  */
 export function WorkforceLiveCard({ live, workforce, taskSummary }: Props) {
   const navigate = useNavigate();
+  const { breakdown } = usePresenceMap();
   const goActivity = () => navigate("/login-activity");
   const goTasks = () => navigate("/tasks");
 
@@ -327,6 +330,31 @@ export function WorkforceLiveCard({ live, workforce, taskSummary }: Props) {
               </span>
             </div>
           </div>
+
+          {(breakdown.busy > 0 || breakdown.dnd > 0 || breakdown.brb > 0 || breakdown.away > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              {breakdown.busy > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 border border-rose-500/25 text-text-muted">
+                  <StatusBadgeDot status="busy" size="xs" /> Busy: <strong className="text-text tabular-nums">{breakdown.busy}</strong>
+                </span>
+              )}
+              {breakdown.dnd > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 border border-rose-500/25 text-text-muted">
+                  <StatusBadgeDot status="dnd" size="xs" /> DND: <strong className="text-text tabular-nums">{breakdown.dnd}</strong>
+                </span>
+              )}
+              {breakdown.brb > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 border border-amber-500/25 text-text-muted">
+                  <StatusBadgeDot status="brb" size="xs" /> BRB: <strong className="text-text tabular-nums">{breakdown.brb}</strong>
+                </span>
+              )}
+              {breakdown.away > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 border border-amber-500/25 text-text-muted">
+                  <StatusBadgeDot status="away" size="xs" /> Away: <strong className="text-text tabular-nums">{breakdown.away}</strong>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Attendance card + 7d sparkline */}
           <div className="rounded-xl border border-border/60 bg-surface p-2.5">

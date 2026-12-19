@@ -24,6 +24,7 @@ import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { useAuth } from "../../context/AuthContext.tsx";
 import { canAccessRoute } from "../../guards/permissions.ts";
 import { useEscalations } from "../../hooks/useEscalations.ts";
+import { StatusControls } from "../presence/StatusTrackerMenu.tsx";
 
 export function MobileBottomNav() {
   const { role, isAdmin, logout } = useAuth();
@@ -201,6 +202,11 @@ export function MobileBottomNav() {
               >
                 <X size={20} />
               </button>
+            </div>
+
+            <div className="py-3 border-b border-border">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">My Status</p>
+              <StatusControls compact onActionDone={() => setMoreSheetOpen(false)} />
             </div>
 
             <div className="grid grid-cols-3 gap-3 py-4">

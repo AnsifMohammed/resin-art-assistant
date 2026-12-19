@@ -20,6 +20,7 @@
     "db:seed:knowvya": "tsx src/db/seed-knowvya-demo.ts",
     "db:seed:knowvya-crm": "tsx src/db/seed-knowvya-demo-crm.ts",
     "db:seed:knowvya-employee": "tsx src/db/seed-knowvya-employee.ts",
+    "db:seed:knowvya-status": "tsx src/db/seed-knowvya-demo-status.ts",
     "db:seed-quick": "tsx src/db/seed-quick.ts",
     "db:clear-demo": "tsx src/db/clear-demo.ts",
     "test": "vitest run",

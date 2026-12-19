@@ -122,6 +122,11 @@ export const users = pgTable("users", {
   mfaEnabledAt: timestamp("mfa_enabled_at"),
   mfaRequired: boolean("mfa_required").notNull().default(false),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  blockedReason: text("blocked_reason"),
+  blockedAt: timestamp("blocked_at"),
+  blockedByUserId: text("blocked_by_user_id"),
+  deletedAt: timestamp("deleted_at"),                  // soft delete; null = live account
+  deletedByUserId: text("deleted_by_user_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -645,6 +650,19 @@ export const employeeProfiles = pgTable("employee_profiles", {
   department: text("department"),
   joiningDate: date("joining_date"),                    // YYYY-MM-DD
   photoUrl: text("photo_url"),
+  // Optional extras (never part of the required-fields completion list)
+  alternatePhone: text("alternate_phone"),
+  personalEmail: text("personal_email"),
+  bloodGroup: text("blood_group"),
+  maritalStatus: text("marital_status"),
+  qualification: text("qualification"),
+  yearsOfExperience: integer("years_of_experience"),
+  employmentType: text("employment_type"),              // full_time | part_time | intern | contract
+  workLocation: text("work_location"),
+  skills: text("skills"),
+  linkedinUrl: text("linkedin_url"),
+  previousEmployer: text("previous_employer"),
+  noticePeriodDays: integer("notice_period_days"),
   profileCompletedAt: timestamp("profile_completed_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -679,6 +697,10 @@ export const userPresence = pgTable("user_presence", {
   lastActivityAt: timestamp("last_activity_at"),
   currentStatus: text("current_status").notNull().default("offline"),  // online | idle | offline
   statusSince: timestamp("status_since"),
+  manualStatus: text("manual_status"),                                 // available | busy | dnd | brb | away | offline | null
+  statusMessage: text("status_message"),
+  manualStatusExpiresAt: timestamp("manual_status_expires_at"),
+  manualStatusSetAt: timestamp("manual_status_set_at"),
 }, (t) => [
   index("user_presence_business_idx").on(t.businessId),
 ]);

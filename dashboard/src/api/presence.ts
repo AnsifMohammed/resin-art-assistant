@@ -1,12 +1,30 @@
-import type { PresenceResponse, PresenceSummaryResponse } from "../types/workforce.ts";
+import type {
+  MyPresenceStatusResponse,
+  PresenceResponse,
+  PresenceSummaryResponse,
+  UpdateMyStatusRequest,
+} from "../types/workforce.ts";
 import { API_BASE_URL, api, getToken } from "./client.ts";
 
 /** POST /presence/heartbeat. `active` is the only thing the client reports. */
 export const sendHeartbeat = (active: boolean) =>
   api.post<{ status: string }>("/presence/heartbeat", { active });
 
+/** GET /presence/me - own manual & automatic presence + effective status. */
+export const getMyStatus = (signal?: AbortSignal) =>
+  api.get<MyPresenceStatusResponse>("/presence/me", undefined, signal);
+
+/** PUT /presence/me/status - set or reset own Teams-style status and message. */
+export const updateMyStatus = (body: UpdateMyStatusRequest) =>
+  api.put<MyPresenceStatusResponse>("/presence/me/status", body);
+
 /** GET /presence (scoped server-side). */
-export const getPresence = (signal?: AbortSignal) => api.get<PresenceResponse>("/presence", undefined, signal);
+export const getPresence = (signal?: AbortSignal, opts?: { includeTeam?: boolean }) =>
+  api.get<PresenceResponse>(
+    "/presence",
+    opts?.includeTeam ? { includeTeam: "true" } : undefined,
+    signal,
+  );
 
 /** GET /presence/summary?date=YYYY-MM-DD (HR+). */
 export const getPresenceSummary = (date: string, signal?: AbortSignal) =>

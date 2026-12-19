@@ -584,7 +584,7 @@ export const taskRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const weekEnd = new Date(now.getTime() + 7 * 86400_000);
       const sevenDaysAgo = new Date(now.getTime() - 7 * 86400_000);
 
-      const userConds = [eq(users.businessId, businessId), eq(users.active, true)];
+      const userConds = [eq(users.businessId, businessId), eq(users.active, true), isNull(users.deletedAt)];
       if (memberIds) userConds.push(inArray(users.id, memberIds));
 
       const taskConds = [eq(dailyTasks.businessId, businessId), isNull(dailyTasks.archivedAt)];

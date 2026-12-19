@@ -1,12 +1,17 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "../../lib/cn.ts";
 import {
+  BLOOD_GROUPS,
+  EMPLOYMENT_TYPE_LABELS,
+  EXTRA_FIELDS,
   GENDER_LABELS,
+  MARITAL_STATUSES,
   type ProfileErrors,
   type ProfileFieldKey,
   type ProfileFormValues,
 } from "../../lib/profile.ts";
-import { GENDERS } from "../../types/index.ts";
+import { EMPLOYMENT_TYPES, GENDERS } from "../../types/index.ts";
 
 export const inputClass =
   "w-full px-3 py-2.5 text-sm rounded-lg bg-surface-muted border border-border text-text placeholder:text-text-muted/60 " +
@@ -160,6 +165,84 @@ export function WorkFields({
       <TextField {...props} name="designation" label="Designation" required placeholder="e.g. Recruiter" />
       <TextField {...props} name="department" label="Department" placeholder="e.g. Talent Acquisition" />
       <TextField {...props} name="joiningDate" label="Joining date" required type="date" />
+    </div>
+  );
+}
+
+function SelectField({
+  name,
+  label,
+  options,
+  values,
+  errors,
+  onChange,
+  disabled,
+}: FieldsProps & { name: ProfileFieldKey; label: string; options: Array<{ value: string; label: string }> }) {
+  const id = `pf-${useId()}-${name}`;
+  return (
+    <Field label={label} error={errors[name]} htmlFor={id}>
+      <select
+        id={id}
+        value={values[name]}
+        disabled={disabled}
+        onChange={(e) => onChange(name, e.target.value)}
+        className={inputClass}
+      >
+        <option value="">Select…</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+/** Optional, collapsible "More about you" block. Never required; does not affect the completion meter. */
+export function MoreAboutYouFields(props: FieldsProps & { defaultOpen?: boolean }) {
+  const { defaultOpen = false, ...fieldProps } = props;
+  const hasValue = EXTRA_FIELDS.some((k) => fieldProps.values[k] !== "");
+  const hasError = EXTRA_FIELDS.some((k) => fieldProps.errors[k]);
+  const [open, setOpen] = useState(defaultOpen || hasValue);
+  const panelId = `pf-${useId()}-more`;
+  const expanded = open || hasError;
+  return (
+    <div className="rounded-xl border border-border bg-surface-muted/30">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left"
+      >
+        <span>
+          <span className="block text-sm font-semibold text-text">More about you</span>
+          <span className="block text-xs text-text-muted">Optional. Skip this if you like; you can add it later.</span>
+        </span>
+        <ChevronDown size={16} className={cn("shrink-0 text-text-muted transition-transform", expanded && "rotate-180")} />
+      </button>
+      {expanded && (
+        <div id={panelId} className="grid grid-cols-1 gap-4 border-t border-border p-4 sm:grid-cols-2">
+          <TextField {...fieldProps} name="alternatePhone" label="Alternate phone" type="tel" inputMode="tel" placeholder="+91 98765 43210" />
+          <TextField {...fieldProps} name="personalEmail" label="Personal email" type="email" autoComplete="email" placeholder="you@example.com" />
+          <SelectField {...fieldProps} name="bloodGroup" label="Blood group" options={BLOOD_GROUPS.map((b) => ({ value: b, label: b }))} />
+          <SelectField {...fieldProps} name="maritalStatus" label="Marital status" options={MARITAL_STATUSES} />
+          <TextField {...fieldProps} name="qualification" label="Qualification" placeholder="e.g. MBA (HR)" />
+          <TextField {...fieldProps} name="yearsOfExperience" label="Years of experience" inputMode="numeric" placeholder="0 to 60" />
+          <SelectField
+            {...fieldProps}
+            name="employmentType"
+            label="Employment type"
+            options={EMPLOYMENT_TYPES.map((t) => ({ value: t, label: EMPLOYMENT_TYPE_LABELS[t] ?? t }))}
+          />
+          <TextField {...fieldProps} name="workLocation" label="Work location" placeholder="e.g. Coimbatore office" />
+          <TextField {...fieldProps} name="skills" label="Skills" hint="Separate with commas." placeholder="Sourcing, Screening, Excel" className="sm:col-span-2" />
+          <TextField {...fieldProps} name="linkedinUrl" label="LinkedIn URL" type="url" placeholder="https://www.linkedin.com/in/your-name" className="sm:col-span-2" />
+          <TextField {...fieldProps} name="previousEmployer" label="Previous employer" />
+          <TextField {...fieldProps} name="noticePeriodDays" label="Notice period (days)" inputMode="numeric" placeholder="0 to 365" />
+        </div>
+      )}
     </div>
   );
 }

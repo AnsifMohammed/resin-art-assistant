@@ -22,7 +22,7 @@ import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import { SlideOver } from "../components/shared/SlideOver.tsx";
 import { Avatar } from "../components/shared/Avatar.tsx";
-import { UserPresenceDot } from "../components/presence/PresenceDot.tsx";
+import { UserPresenceDot, UserStatusMessage } from "../components/presence/PresenceDot.tsx";
 import { humanize } from "../lib/format.ts";
 import type { TeamItem } from "../api/teams.ts";
 
@@ -394,6 +394,7 @@ export default function Teams() {
                           <span className="truncate">{m.name}</span>
                           <UserPresenceDot userId={m.userId} />
                         </p>
+                        <UserStatusMessage userId={m.userId} />
                         <p className="text-11 text-text-muted truncate">
                           {humanize(m.role)}
                           {m.userId === currentTeam.leadUserId ? " · Team Lead" : ""}

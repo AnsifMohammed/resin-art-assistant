@@ -5,15 +5,25 @@
 
 export type PresenceStatus = "online" | "idle" | "offline";
 
+export type ManualStatus = "available" | "busy" | "dnd" | "brb" | "away" | "offline";
+
+export type EffectivePresenceStatus = "available" | "busy" | "dnd" | "brb" | "away" | "idle" | "offline";
+
 export interface PresenceUser {
   userId: string;
   name: string;
   role: string;
   teamId: string | null;
   status: PresenceStatus;
+  manualStatus?: ManualStatus | null | undefined;
+  statusMessage?: string | null | undefined;
+  expiresAt?: string | null | undefined;
+  effectiveStatus?: EffectivePresenceStatus | undefined;
   statusSince: string | null;
   lastSeenAt: string | null;
 }
+
+export type PresenceBreakdown = Record<EffectivePresenceStatus, number>;
 
 export interface PresenceCounts {
   online: number;
@@ -21,10 +31,28 @@ export interface PresenceCounts {
   offline: number;
 }
 
-/** GET /presence (scoped server-side: HR+ all, team lead own team, employee self). */
+/** GET /presence (scoped server-side: HR+ all, team lead own team, employee self or own team when includeTeam=true). */
 export interface PresenceResponse {
   users: PresenceUser[];
   counts: PresenceCounts;
+  breakdown?: PresenceBreakdown | undefined;
+}
+
+/** GET /presence/me */
+export interface MyPresenceStatusResponse {
+  manualStatus: ManualStatus | null;
+  statusMessage: string | null;
+  expiresAt: string | null;
+  automaticStatus: PresenceStatus;
+  effectiveStatus: EffectivePresenceStatus;
+  timezone?: string | undefined;
+}
+
+/** PUT /presence/me/status */
+export interface UpdateMyStatusRequest {
+  manualStatus: ManualStatus | null;
+  statusMessage?: string | null | undefined;
+  expiresAt?: string | null | undefined;
 }
 
 export interface PresenceSummaryUser {

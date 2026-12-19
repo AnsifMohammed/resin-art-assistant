@@ -37,17 +37,18 @@ function isFullHeightRoute(pathname: string): boolean {
 }
 
 export function AppShell() {
-  const { isAdmin } = useAuth();
+  const { role } = useAuth();
   const location = useLocation();
   // Heartbeat + offline reporting for presence (one boolean only; see hooks/usePresence.ts).
   usePresence();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [confirmAiOpen, setConfirmAiOpen] = useState(false);
 
-  // GET /settings is admin-only (403 for staff), so it never runs for staff.
-  const settings = useSettings({ enabled: isAdmin });
+  // GET /settings is super_admin only (403 for hr_manager, team_lead and staff), so it only runs for super_admin.
+  const isSuperAdmin = role === "super_admin";
+  const settings = useSettings({ enabled: isSuperAdmin });
   const pause = usePause();
-  const paused = isAdmin ? settings.data?.paused : undefined;
+  const paused = isSuperAdmin ? settings.data?.paused : undefined;
 
   function doToggle() {
     if (paused === undefined) return;
@@ -127,7 +128,7 @@ export function AppShell() {
           title={paused ? "Resume AI Automation?" : "Pause AI Automation?"}
           description={
             paused
-              ? "Resuming AI will re-enable automatic responses for routine questions like pricing, delivery, care and custom order flows."
+              ? "Resuming AI will re-enable automatic responses for routine candidate questions like role details, interview schedules and application status."
               : "Pausing AI means incoming WhatsApp & Instagram messages will be saved in Inbox, but no auto-replies will be sent until resumed."
           }
           confirmLabel={paused ? "Resume AI" : "Pause AI"}

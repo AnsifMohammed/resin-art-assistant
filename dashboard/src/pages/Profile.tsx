@@ -6,12 +6,13 @@ import { Avatar } from "../components/shared/Avatar.tsx";
 import { ResinSpinner } from "../components/shared/Loaders.tsx";
 import { Button } from "../components/ui/Button.tsx";
 import { RoleBadge } from "../components/ui/Badge.tsx";
-import { CompletionMeter, ContactFields, PersonalFields, WorkFields } from "../components/profile/ProfileFields.tsx";
+import { CompletionMeter, ContactFields, MoreAboutYouFields, PersonalFields, WorkFields } from "../components/profile/ProfileFields.tsx";
 import { SecuritySection } from "../components/profile/SecuritySection.tsx";
 import { useAuth } from "../context/AuthContext.tsx";
 import { useMyProfile, useUpdateMyProfile } from "../hooks/useProfile.ts";
 import {
   EMPTY_PROFILE_FORM,
+  EXTRA_FIELDS,
   STEP_FIELDS,
   estimateCompletion,
   formToInput,
@@ -23,7 +24,8 @@ import {
   type ProfileFormValues,
 } from "../lib/profile.ts";
 
-export const PRIVACY_NOTICE = "Your online/idle status and login times are visible to HR and your team lead.";
+export const PRIVACY_NOTICE =
+  "Your availability status, custom status message, and login times are visible to HR, your team lead, and your team members.";
 
 function Card({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
@@ -84,6 +86,7 @@ export default function Profile() {
     if (!mustComplete) {
       for (const k of keys) if (values[k].trim() === "") delete found[k];
     }
+    Object.assign(found, validateFields(values, EXTRA_FIELDS));
     if (Object.keys(found).length > 0) {
       setErrors(found);
       setFormError("Please fix the highlighted fields.");
@@ -141,6 +144,9 @@ export default function Profile() {
           </Card>
           <Card title="Work details" description="Your role at Knowvya.">
             <WorkFields values={values} errors={errors} onChange={onChange} />
+          </Card>
+          <Card title="More about you" description="Optional details. They don't affect your profile completion.">
+            <MoreAboutYouFields values={values} errors={errors} onChange={onChange} />
           </Card>
 
           {formError && (
