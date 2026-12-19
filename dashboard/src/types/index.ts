@@ -368,7 +368,7 @@ export interface ConversationDetail extends Conversation {
   channelType: ChannelType;
   /** Oldest first. */
   messages: Message[];
-  openEscalation: (Escalation & { assignedTo: UserRef | null }) | null;
+  openEscalation: (Escalation & { assignedTo: UserRef | null; assignNote?: string | null; assignedBy?: UserRef | null }) | null;
 }
 
 export interface ConversationDetailResponse {
@@ -469,6 +469,10 @@ export interface EscalationListParams {
 
 export interface EscalationListItem extends Escalation {
   assignedTo: UserRef | null;
+  /** Note left when this was assigned/claimed. */
+  assignNote: string | null;
+  /** Who assigned it (admin). null = self-claimed or unassigned. */
+  assignedBy: UserRef | null;
   conversation: Pick<Conversation, "id" | "state" | "tag" | "windowClosesAt" | "lastCustomerMessageAt"> & {
     channelType: ChannelType;
     customer: CustomerRef;
@@ -483,10 +487,45 @@ export interface EscalationListResponse {
 export interface AssignRequest {
   /** Staff user id. null = unassign (back to the shared queue). */
   userId: string | null;
+  /** Optional note for the assignee (max 500). */
+  note?: string | undefined;
 }
 
 export interface AssignResponse {
-  escalation: Escalation & { assignedTo: UserRef | null };
+  escalation: Escalation & { assignedTo: UserRef | null; assignNote?: string | null };
+}
+
+/** POST /escalations/:id/claim — any staff/admin picks up an unassigned escalation. */
+export interface ClaimRequest {
+  note?: string | undefined;
+}
+
+export type ClaimResponse = AssignResponse;
+
+export type EscalationHistoryAction =
+  | "escalation_created"
+  | "escalation_claimed"
+  | "escalation_assigned"
+  | "escalation_unassigned"
+  | "conversation_resolved";
+
+export interface EscalationHistoryItem {
+  id: string;
+  action: EscalationHistoryAction;
+  at: ISODateString;
+  actorId: string | null;
+  actorName: string | null;
+  actorType: string;
+  fromUserId: string | null;
+  fromUserName: string | null;
+  toUserId: string | null;
+  toUserName: string | null;
+  note: string | null;
+  method: "claimed" | "assigned" | "unassigned" | null;
+}
+
+export interface EscalationHistoryResponse {
+  history: EscalationHistoryItem[];
 }
 
 // ─── Users (admin only) ────────────────────────────────────────────
@@ -839,6 +878,12 @@ export interface EscalationAssignedEvent {
   assignedToUserId: string | null;
 }
 
+export interface EscalationClaimedEvent {
+  escalationId: string;
+  conversationId: string;
+  assignedToUserId: string | null;
+}
+
 export interface MessageNewEvent {
   conversationId: string;
   message: Message;
@@ -886,6 +931,7 @@ export interface SocketEventMap {
   "conversation:updated": ConversationUpdatedEvent;
   "escalation:new": EscalationNewEvent;
   "escalation:assigned": EscalationAssignedEvent;
+  "escalation:claimed": EscalationClaimedEvent;
   "message:new": MessageNewEvent;
   "settings:updated": SettingsUpdatedEvent;
   "customer:updated": CustomerUpdatedEvent;

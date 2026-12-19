@@ -4,6 +4,7 @@ import type {
   ConversationUpdatedPayload,
   CustomerUpdatedPayload,
   EscalationAssignedPayload,
+  EscalationClaimedPayload,
   EscalationNewPayload,
   IgCommentNewPayload,
   IgCommentUpdatedPayload,
@@ -44,6 +45,15 @@ export function emitEscalationAssigned(
   previousAssigneeId: string | null = null,
 ): void {
   publish({ kind: "escalation:assigned", businessId, payload, previousAssigneeId });
+  publish({ kind: "access:changed", businessId, conversationId: payload.conversationId });
+}
+
+/**
+ * An unassigned escalation was claimed by the caller. Admin + all staff of the
+ * business get `escalation:claimed`; staff message subscriptions are re-checked.
+ */
+export function emitEscalationClaimed(businessId: string, payload: EscalationClaimedPayload): void {
+  publish({ kind: "escalation:claimed", businessId, payload });
   publish({ kind: "access:changed", businessId, conversationId: payload.conversationId });
 }
 

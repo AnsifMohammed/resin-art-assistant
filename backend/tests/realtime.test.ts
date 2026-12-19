@@ -183,6 +183,17 @@ describe("realtime scoping: admin vs staff vs other business", () => {
     expect(otherAdmin.frames).toEqual([]);
   });
 
+  it("escalation:claimed reaches admin and all staff of the business, not other businesses", async () => {
+    const [admin, s1, s2, otherStaff] = [
+      await connect("admin-1", "admin"), await connect("staff-1", "staff"), await connect("staff-2", "staff"), await connect("staff-x", "staff", "biz-2"),
+    ];
+    const payload = { escalationId: "esc-1", conversationId: "conv-1", assignedToUserId: "staff-1" };
+    events.emitEscalationClaimed("biz-1", payload);
+    for (const c of [admin, s1, s2]) expect((await c.next("escalation:claimed")).data).toEqual(payload);
+    await tick();
+    expect(otherStaff.frames).toEqual([]);
+  });
+
   it("reassign/unassign also tells the previous assignee on their own topic", async () => {
     const [s1, s2] = [await connect("staff-1", "staff"), await connect("staff-2", "staff")];
     events.emitEscalationAssigned("biz-1", { escalationId: "esc-1", conversationId: "conv-1", assignedToUserId: "staff-2" }, "staff-1");

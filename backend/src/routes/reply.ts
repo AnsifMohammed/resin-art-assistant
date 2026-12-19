@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
@@ -7,13 +7,13 @@ import {
   channels,
   conversations,
   customers,
-  escalations,
   messages,
   messageTemplates,
   products,
 } from "../db/schema.ts";
 import { markMessageSent } from "../lib/conversation.ts";
 import { AppError } from "../lib/errors.ts";
+import { assertStaffCanAct } from "../lib/escalationAccess.ts";
 import { renderTemplate, TEMPLATE_MAX_LENGTH } from "../lib/templates.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
@@ -117,25 +117,9 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // 2. Staff authorization check (before revealing anything else about the conversation)
+      //    Staff must have claimed the escalation (reading an unassigned one is fine, acting is not).
       if (request.user.role === "staff") {
-        const [openEscalation] = await db
-          .select()
-          .from(escalations)
-          .where(
-            and(
-              eq(escalations.conversationId, id),
-              eq(escalations.businessId, businessId),
-              isNull(escalations.resolvedAt),
-              or(
-                eq(escalations.assignedToUserId, request.user.sub),
-                isNull(escalations.assignedToUserId),
-              ),
-            ),
-          );
-
-        if (!openEscalation) {
-          throw new AppError(403, "Not assigned to you", "FORBIDDEN");
-        }
+        await assertStaffCanAct(businessId, request.user.sub, id);
       }
 
       const channel = row.channel;
@@ -340,25 +324,9 @@ export const replyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // 2. Staff authorization check
+      //    Staff must have claimed the escalation (reading an unassigned one is fine, acting is not).
       if (request.user.role === "staff") {
-        const [openEscalation] = await db
-          .select()
-          .from(escalations)
-          .where(
-            and(
-              eq(escalations.conversationId, id),
-              eq(escalations.businessId, businessId),
-              isNull(escalations.resolvedAt),
-              or(
-                eq(escalations.assignedToUserId, request.user.sub),
-                isNull(escalations.assignedToUserId),
-              ),
-            ),
-          );
-
-        if (!openEscalation) {
-          throw new AppError(403, "Not assigned to you", "FORBIDDEN");
-        }
+        await assertStaffCanAct(businessId, request.user.sub, id);
       }
 
       const channel = row.channel;

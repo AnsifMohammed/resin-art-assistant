@@ -23,6 +23,35 @@ import type { AuditLogEntry, AuditLogParams } from "../types/index.ts";
 
 const PAGE_SIZE = 25;
 
+/** Readable lines for assign/claim details (note, from/to user); raw JSON stays below. */
+function DetailsSummary({ details }: { details: Record<string, unknown> | null | undefined }) {
+  if (!details) return null;
+  const str = (k: string): string | null => {
+    const v = details[k];
+    return typeof v === "string" && v.trim() ? v : null;
+  };
+  const note = str("note");
+  const to = str("toUserName") ?? str("toUserId");
+  const from = str("fromUserName") ?? str("fromUserId");
+  if (!note && !to && !from) return null;
+  return (
+    <div className="space-y-0.5 rounded-lg border border-border bg-surface p-2.5 font-sans text-xs text-text">
+      {(from || to) && (
+        <p>
+          <span className="text-text-muted">Assignee: </span>
+          {from ?? "Unassigned"} <span aria-hidden>→</span> {to ?? "Unassigned"}
+        </p>
+      )}
+      {note && (
+        <p className="break-words [overflow-wrap:anywhere]">
+          <span className="text-text-muted">Note: </span>
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface ActionBadgeConfig {
   label: string;
   className: string;
@@ -49,6 +78,16 @@ function getActionBadge(action: string): ActionBadgeConfig {
       return {
         label: "Escalation assigned",
         className: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
+      };
+    case "escalation_claimed":
+      return {
+        label: "Escalation picked up",
+        className: "bg-primary/10 text-primary-text border-primary/20",
+      };
+    case "escalation_unassigned":
+      return {
+        label: "Escalation unassigned",
+        className: "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20",
       };
     case "conversation_resolved":
     case "resolved":
@@ -308,6 +347,8 @@ export default function AuditLog() {
             <option value="auto_reply_sent">Auto-reply sent</option>
             <option value="escalation_created">Escalation created</option>
             <option value="escalation_assigned">Escalation assigned</option>
+            <option value="escalation_claimed">Escalation picked up</option>
+            <option value="escalation_unassigned">Escalation unassigned</option>
             <option value="conversation_resolved">Resolved</option>
             <option value="user_created">Staff added</option>
             <option value="settings_changed">Settings changed</option>
@@ -481,6 +522,7 @@ export default function AuditLog() {
                       <span className="font-semibold text-text">Event Payload Details (ID: {activeEntry.id})</span>
                       <span>Recorded: {formatDateTime(activeEntry.createdAt)}</span>
                     </div>
+                    <DetailsSummary details={activeEntry.details} />
                     <pre className="p-3 rounded-lg bg-surface border border-border overflow-x-auto text-[11px] leading-relaxed">
                       {JSON.stringify(activeEntry.details, null, 2)}
                     </pre>
@@ -535,6 +577,7 @@ export default function AuditLog() {
 
                   {isExpanded && (
                     <div className="pt-2 border-t border-border space-y-1.5 text-[11px] font-mono">
+                      <DetailsSummary details={entry.details} />
                       <p className="font-sans font-semibold text-text text-xs">Event Payload:</p>
                       <pre className="p-2.5 rounded-lg bg-surface-muted border border-border overflow-x-auto">
                         {JSON.stringify(entry.details, null, 2)}

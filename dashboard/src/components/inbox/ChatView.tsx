@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, AlertTriangle, CheckCircle2, PauseCircle, PlayCircle, RefreshCw, ShoppingBag, Sparkles, Tag } from "lucide-react";
+import { ArrowLeft, AlertTriangle, CheckCircle2, HandHelping, Loader2, PauseCircle, PlayCircle, RefreshCw, ShoppingBag, Sparkles, StickyNote, Tag } from "lucide-react";
 import { escalationReasonLabel } from "../../lib/escalationReasons.ts";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
 import { ConfirmDialog } from "../shared/ConfirmDialog.tsx";
@@ -9,7 +9,10 @@ import { TagBadge } from "../ui/Badge.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { useToast } from "../ui/Toast.tsx";
+import { ApiError } from "../../api/client.ts";
+import { EscalationHistoryButton } from "../escalations/EscalationHistory.tsx";
 import { useAuth } from "../../hooks/useAuth.ts";
+import { useClaimEscalation } from "../../hooks/useEscalations.ts";
 import {
   appendMessageToCache,
   usePauseConversation,
@@ -22,6 +25,7 @@ import {
 } from "../../hooks/useConversations.ts";
 import { useNow } from "../../hooks/useNow.ts";
 import { useSocketEvent } from "../../hooks/useSocket.ts";
+import { queryKeys } from "../../lib/queryKeys.ts";
 import { customerLabel, formatDayLabel, humanize, windowTimeLeft } from "../../lib/format.ts";
 import { CONV_TAGS, type ConvTag, type ConversationDetail, type Message } from "../../types/index.ts";
 import { ConvStateChip } from "./ConvStateChip.tsx";
@@ -114,6 +118,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
   const resolve = useResolve(conversation.id);
   const updateTag = useUpdateConversationTag(conversation.id);
   const summarize = useSummarizeConversation();
+  const claim = useClaimEscalation();
   const [confirmResolve, setConfirmResolve] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryText, setSummaryText] = useState(conversation.aiSummary ?? "");
@@ -173,14 +178,40 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
   const windowClosed = conversation.windowClosesAt !== null && windowTimeLeft(conversation.windowClosesAt, now).expired;
   const canResolve = conversation.state === "escalated" || conversation.state === "owner_handling";
   const esc = conversation.openEscalation;
+  // Staff must pick up an unassigned escalation before replying or resolving (admin is exempt).
+  const needsClaim = !isAdmin && esc !== null && !esc.assignedToUserId;
+  const canSeeHistory = esc !== null && (isAdmin || esc.assignedToUserId === user?.id);
+  const noteAuthor = esc?.assignedBy?.name ?? null;
+  const noteFrom =
+    esc?.assignedByUserId && esc.assignedByUserId === user?.id
+      ? "you"
+      : (noteAuthor ?? (esc?.assignedByUserId ? "an admin" : (esc?.assignedTo?.id === user?.id ? "you" : (esc?.assignedTo?.name ?? "staff"))));
+
+  const claimRequiredToast = () => {
+    toast({ variant: "error", title: "Pick up this escalation first" });
+    void qc.invalidateQueries({ queryKey: queryKeys.conversations.detail(conversation.id) });
+  };
+
+  const handlePickUp = () => {
+    if (!esc) return;
+    claim.mutate(
+      { escalationId: esc.id, conversationId: conversation.id },
+      {
+        onSuccess: () => toast({ variant: "success", title: "Picked up" }),
+        onError: (err) => toast({ variant: "error", title: "Couldn't pick up", description: err.message }),
+      },
+    );
+  };
 
   const handleSend = (payload: { text?: string | undefined; mediaUrls?: string[] | undefined }) =>
     reply.mutateAsync(payload).catch((err: unknown) => {
-      toast({
-        variant: "error",
-        title: "Reply not sent",
-        description: err instanceof Error ? err.message : "Something went wrong.",
-      });
+      if (err instanceof ApiError && err.code === "CLAIM_REQUIRED") claimRequiredToast();
+      else
+        toast({
+          variant: "error",
+          title: "Reply not sent",
+          description: err instanceof Error ? err.message : "Something went wrong.",
+        });
       throw err;
     });
 
@@ -204,7 +235,10 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
         toast({ variant: "success", title: "Resolved", description: "The conversation is back with the AI." });
         onResolved?.();
       },
-      onError: (err) => toast({ variant: "error", title: "Couldn't resolve", description: err.message }),
+      onError: (err) =>
+        err instanceof ApiError && err.code === "CLAIM_REQUIRED"
+          ? claimRequiredToast()
+          : toast({ variant: "error", title: "Couldn't resolve", description: err.message }),
     });
 
   const name = customerLabel(conversation.customer);
@@ -285,6 +319,17 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
                   </span>
                 )}
               </div>
+              {esc?.assignNote && (
+                <p
+                  className="mt-1 flex min-w-0 items-start gap-1 text-11 text-text-muted"
+                  title={esc.assignNote}
+                >
+                  <StickyNote className="mt-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden />
+                  <span className="line-clamp-2 break-words [overflow-wrap:anywhere]">
+                    <span className="font-medium text-text">Note from {noteFrom}:</span> {esc.assignNote}
+                  </span>
+                </p>
+              )}
             </div>
           </div>
 
@@ -378,14 +423,27 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
               </button>
             )}
             {isAdmin && <PauseResumeButton conversation={conversation} />}
+            {canSeeHistory && esc && <EscalationHistoryButton escalationId={esc.id} buttonClassName={headerButton} />}
+            {needsClaim && (
+              <button
+                type="button"
+                onClick={handlePickUp}
+                disabled={claim.isPending}
+                aria-busy={claim.isPending || undefined}
+                className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-1 text-11 font-medium text-primary-foreground shadow-xs transition hover:brightness-105 cursor-pointer disabled:cursor-wait disabled:opacity-60 sm:gap-1.5 sm:px-2.5 lg:px-3"
+              >
+                {claim.isPending ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden /> : <HandHelping className="h-3 w-3 shrink-0" aria-hidden />}
+                <span className="hidden lg:inline">Pick up</span>
+              </button>
+            )}
             {canResolve && (
               <button
                 type="button"
                 onClick={() => setConfirmResolve(true)}
-                disabled={resolve.isPending || reply.isPending}
+                disabled={resolve.isPending || reply.isPending || needsClaim}
                 aria-busy={resolve.isPending || undefined}
                 className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-11 font-medium text-white shadow-xs transition-colors hover:bg-emerald-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:gap-1.5 sm:px-2.5 lg:px-3"
-                title="Mark resolved and hand back to the AI"
+                title={needsClaim ? "Pick up this escalation first" : "Mark resolved and hand back to the AI"}
               >
                 <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
                 <span className="hidden lg:inline">{resolve.isPending ? "Resolving…" : "Mark resolved"}</span>
@@ -445,13 +503,30 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
         )}
       </div>
 
+      {needsClaim && (
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-primary/20 bg-primary/5 px-4 py-2.5">
+          <p className="text-12 text-text">
+            Nobody has picked this up yet. Pick up to reply or resolve.
+          </p>
+          <button
+            type="button"
+            onClick={handlePickUp}
+            disabled={claim.isPending}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-12 font-semibold text-primary-foreground shadow-xs transition hover:brightness-105 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+          >
+            {claim.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <HandHelping className="h-3.5 w-3.5" aria-hidden />}
+            Pick up to reply
+          </button>
+        </div>
+      )}
+
       <ReplyBox
         key={conversation.id}
         onSend={handleSend}
         onSendTemplate={handleSendTemplate}
         onSendCatalogue={handleSendCatalogue}
         sending={reply.isPending || sendCatalogue.isPending}
-        disabled={resolve.isPending}
+        disabled={resolve.isPending || needsClaim}
         windowClosed={windowClosed}
         channel={conversation.channelType}
         customerName={name}

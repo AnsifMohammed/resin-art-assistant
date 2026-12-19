@@ -225,8 +225,9 @@ export const escalations = pgTable("escalations", {
   conversationId: text("conversation_id").notNull(),
   reason: escalationReasonEnum("reason").notNull(),
   assignedToUserId: text("assigned_to_user_id"),       // null = unassigned, any staff can pick up
-  assignedByUserId: text("assigned_by_user_id"),       // admin who assigned it
+  assignedByUserId: text("assigned_by_user_id"),       // admin who assigned it; null when self-claimed
   assignedAt: timestamp("assigned_at"),
+  assignNote: text("assign_note"),                     // optional note from the assign/claim
   alertedAt: timestamp("alerted_at"),
   remindedAt: timestamp("reminded_at"),
   resolvedAt: timestamp("resolved_at"),

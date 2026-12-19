@@ -1,0 +1,1 @@
+ALTER TABLE "escalations" ADD COLUMN "assign_note" text;

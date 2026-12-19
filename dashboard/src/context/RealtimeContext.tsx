@@ -108,6 +108,15 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    // Someone picked up an unassigned escalation: both roles refresh the queue and the open chat.
+    offs.push(
+      transport.on("escalation:claimed", (e) => {
+        invalidateEscalations();
+        invalidateConversation(e.conversationId);
+        void qc.invalidateQueries({ queryKey: queryKeys.conversations.lists() });
+      }),
+    );
+
     if (role === "admin") {
       // State/tag changes also move items in and out of the escalation queue (escalate, resolve).
       offs.push(

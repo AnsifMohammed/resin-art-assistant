@@ -11,6 +11,7 @@ import { customerLabel } from "../../lib/format.ts";
 import type { EscalationListItem } from "../../types/index.ts";
 
 const UNASSIGNED = "__unassigned__";
+const NOTE_MAX = 500;
 
 /** Admin only: pick an active staff member (or "Unassigned") for an escalation. */
 export function AssignModal({
@@ -26,9 +27,13 @@ export function AssignModal({
   const assign = useAssignEscalation();
   const { toast } = useToast();
   const [choice, setChoice] = useState<string>(UNASSIGNED);
+  const [note, setNote] = useState("");
 
   useEffect(() => {
-    if (escalation) setChoice(escalation.assignedToUserId ?? UNASSIGNED);
+    if (escalation) {
+      setChoice(escalation.assignedToUserId ?? UNASSIGNED);
+      setNote("");
+    }
   }, [escalation]);
 
   const activeStaff = (users.data ?? []).filter((u) => u.active);
@@ -37,8 +42,9 @@ export function AssignModal({
   const submit = () => {
     if (!escalation) return;
     const userId = choice === UNASSIGNED ? null : choice;
+    const trimmedNote = note.trim();
     assign.mutate(
-      { escalationId: escalation.id, userId },
+      { escalationId: escalation.id, userId, ...(trimmedNote ? { note: trimmedNote } : {}) },
       {
         onSuccess: (res) => {
           toast({
@@ -129,6 +135,25 @@ export function AssignModal({
             </p>
           )}
         </fieldset>
+      )}
+      {!users.isPending && !users.isError && (
+        <div className="mt-4">
+          <label htmlFor="assign-note" className="mb-1 block text-xs font-medium text-gray-700">
+            Note <span className="font-normal text-gray-400">(optional)</span>
+          </label>
+          <textarea
+            id="assign-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
+            maxLength={NOTE_MAX}
+            rows={3}
+            placeholder="Why is this being assigned? Anything the assignee should know"
+            className="w-full resize-none rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+          <div className="mt-0.5 text-right text-xs text-gray-400" aria-live="polite">
+            {note.length}/{NOTE_MAX}
+          </div>
+        </div>
       )}
     </Modal>
   );

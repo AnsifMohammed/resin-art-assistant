@@ -9,6 +9,7 @@ const rt = vi.hoisted(() => ({
   emitConversationUpdated: vi.fn(),
   emitEscalationNew: vi.fn(),
   emitEscalationAssigned: vi.fn(),
+  emitEscalationClaimed: vi.fn(),
   emitConversationAccessChanged: vi.fn(),
   emitSettingsUpdated: vi.fn(),
   disconnectUserEverywhere: vi.fn(),

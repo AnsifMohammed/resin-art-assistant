@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
@@ -130,6 +131,9 @@ async function changeState(actorId: string, conv: ConversationRow, from: ConvSta
   return { conversation: { id: conv.id, state: to, tag: conv.tag } };
 }
 
+/** Admin who assigned an escalation (second join on users). */
+const assigner = alias(users, "assigner");
+
 export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /conversations - Admin only
   app.get(
@@ -200,6 +204,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
           id: escalations.id,
           reason: escalations.reason,
           assignedToUserId: escalations.assignedToUserId,
+          assignNote: escalations.assignNote,
           createdAt: escalations.createdAt,
         })
         .from(escalations)
@@ -223,6 +228,7 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
               id: openEscalation.id,
               reason: openEscalation.reason,
               assignedToUserId: openEscalation.assignedToUserId,
+              assignNote: openEscalation.assignNote,
               createdAt: openEscalation.createdAt,
             },
           })
@@ -331,9 +337,14 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
             id: users.id,
             name: users.name,
           },
+          assignedBy: {
+            id: assigner.id,
+            name: assigner.name,
+          },
         })
         .from(escalations)
         .leftJoin(users, eq(escalations.assignedToUserId, users.id))
+        .leftJoin(assigner, eq(escalations.assignedByUserId, assigner.id))
         .where(
           and(
             eq(escalations.conversationId, id),
@@ -381,7 +392,10 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
       const openEscalation = openEscalationRow
         ? {
             ...openEscalationRow.escalation,
+            assignNote: openEscalationRow.escalation.assignNote ?? null,
             assignedTo: openEscalationRow.assignedTo?.id ? openEscalationRow.assignedTo : null,
+            // null when self-claimed or unassigned
+            assignedBy: openEscalationRow.assignedBy?.id ? openEscalationRow.assignedBy : null,
           }
         : null;
 

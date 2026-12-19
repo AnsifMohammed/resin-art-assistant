@@ -26,6 +26,7 @@ export const queryKeys = {
   escalations: {
     all: ["escalations"] as const,
     list: (params: EscalationListParams) => [...queryKeys.escalations.all, "list", params] as const,
+    history: (id: string) => [...queryKeys.escalations.all, "history", id] as const,
   },
   users: {
     all: ["users"] as const,

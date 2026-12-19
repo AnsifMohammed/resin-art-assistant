@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { auditLog, conversations, escalations } from "../db/schema.ts";
 import { AppError } from "../lib/errors.ts";
+import { assertStaffCanAct } from "../lib/escalationAccess.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
 import { emitConversationAccessChanged, emitConversationUpdated } from "../realtime/events.ts";
@@ -31,25 +32,9 @@ export const resolveRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
       }
 
       // 2. Staff authorization check
+      //    Staff must have claimed the escalation (reading an unassigned one is fine, acting is not).
       if (request.user.role === "staff") {
-        const [openEscalation] = await db
-          .select()
-          .from(escalations)
-          .where(
-            and(
-              eq(escalations.conversationId, id),
-              eq(escalations.businessId, businessId),
-              isNull(escalations.resolvedAt),
-              or(
-                eq(escalations.assignedToUserId, request.user.sub),
-                isNull(escalations.assignedToUserId),
-              ),
-            ),
-          );
-
-        if (!openEscalation) {
-          throw new AppError(403, "Not assigned to you", "FORBIDDEN");
-        }
+        await assertStaffCanAct(businessId, request.user.sub, id);
       }
 
       // 3. Mark conversation resolved -> returns it to AI active
@@ -80,6 +65,7 @@ export const resolveRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
         actorType: request.user.role,
         action: "conversation_resolved",
         conversationId: id,
+        ...(resolvedEsc ? { escalationId: resolvedEsc.id } : {}),
         details: {
           resolvedByRole: request.user.role,
         },

@@ -164,3 +164,71 @@ export async function notifyIgCommentAttention(params: NotifyIgCommentAttentionP
     }
   }
 }
+
+async function pushToUsers(
+  businessId: string,
+  pick: (u: { userId: string; userRole: "admin" | "staff" }) => boolean,
+  payload: { title: string; body: string; url: string },
+): Promise<void> {
+  const subs = await db
+    .select({
+      subscription: pushSubscriptions,
+      userRole: users.role,
+      userId: users.id,
+      userActive: users.active,
+    })
+    .from(pushSubscriptions)
+    .innerJoin(users, eq(pushSubscriptions.userId, users.id))
+    .where(eq(pushSubscriptions.businessId, businessId));
+
+  for (const item of subs.filter((s) => s.userActive && pick(s))) {
+    const sub = item.subscription;
+    try {
+      await sendPushNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload);
+    } catch (err) {
+      logger.error({ err, endpoint: sub.endpoint }, "Failed sending escalation push notification");
+    }
+  }
+}
+
+/** Staff picked up an escalation: tell the admins. Best-effort, never throws. */
+export async function notifyEscalationClaimed(params: {
+  businessId: string;
+  conversationId: string;
+  claimedByUserId: string;
+  claimedByName: string;
+  note: string | null;
+}): Promise<void> {
+  try {
+    await pushToUsers(
+      params.businessId,
+      (u) => u.userRole === "admin" && u.userId !== params.claimedByUserId,
+      {
+        title: `${params.claimedByName} picked up an escalation`,
+        body: params.note ? params.note.slice(0, 100) : "They are handling the customer now.",
+        url: `${config.DASHBOARD_URL}/escalations`,
+      },
+    );
+  } catch (err) {
+    logger.error({ err, conversationId: params.conversationId }, "Failed to notify escalation claim");
+  }
+}
+
+/** Admin assigned an escalation: tell the assignee (with the note). Best-effort, never throws. */
+export async function notifyEscalationAssigned(params: {
+  businessId: string;
+  conversationId: string;
+  assigneeUserId: string;
+  assignedByName: string;
+  note: string | null;
+}): Promise<void> {
+  try {
+    await pushToUsers(params.businessId, (u) => u.userId === params.assigneeUserId, {
+      title: `${params.assignedByName} assigned you an escalation`,
+      body: params.note ? params.note.slice(0, 100) : "Open it to reply to the customer.",
+      url: `${config.DASHBOARD_URL}/escalations`,
+    });
+  } catch (err) {
+    logger.error({ err, conversationId: params.conversationId }, "Failed to notify escalation assignment");
+  }
+}

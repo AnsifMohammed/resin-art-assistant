@@ -12,6 +12,8 @@ import {
   Table as TableIcon,
   CheckCircle2,
   Loader2,
+  HandHelping,
+  StickyNote,
   ChevronDown,
   X,
 } from "lucide-react";
@@ -23,11 +25,12 @@ import { SkeletonCard } from "../components/shared/Skeleton.tsx";
 import { WindowCountdown } from "../components/inbox/WindowCountdown.tsx";
 import { AssignModal } from "../components/escalations/AssignModal.tsx";
 import { usePageTitle } from "../components/layout/PageTitle.tsx";
-import { useEscalations } from "../hooks/useEscalations.ts";
+import { useClaimEscalation, useEscalations } from "../hooks/useEscalations.ts";
 import { useResolve } from "../hooks/useConversations.ts";
 import { useNow } from "../hooks/useNow.ts";
 import { escalationReasonLabel } from "../lib/escalationReasons.ts";
 import { customerLabel, formatDateTime, formatDuration } from "../lib/format.ts";
+import { ApiError } from "../api/client.ts";
 import { ESCALATION_REASONS, type EscalationListItem } from "../types/index.ts";
 
 type FilterType = "all" | "unassigned" | "mine";
@@ -148,6 +151,60 @@ function ResolveButton({ conversationId, customerName }: { conversationId: strin
   );
 }
 
+/** Staff: one-tap claim of an unassigned escalation. */
+function PickUpButton({ escalation, customerName }: { escalation: EscalationListItem; customerName: string }) {
+  const claim = useClaimEscalation();
+  const onClick = (e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (claim.isPending) return;
+    claim.mutate(
+      { escalationId: escalation.id, conversationId: escalation.conversationId },
+      {
+        onSuccess: () => toast.success("Picked up"),
+        onError: (err) =>
+          toast.error(
+            err instanceof ApiError && err.code === "ESCALATION_ALREADY_CLAIMED"
+              ? err.message
+              : err.message || "Couldn't pick up this escalation",
+          ),
+      },
+    );
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onKeyDown={(e) => e.stopPropagation()}
+      disabled={claim.isPending}
+      aria-label={`Pick up escalation for ${customerName}`}
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:brightness-105 text-11 font-semibold transition cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+    >
+      {claim.isPending ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> : <HandHelping className="w-3 h-3" aria-hidden />}
+      {claim.isPending ? "Picking up…" : "Pick up"}
+    </button>
+  );
+}
+
+/** "Self-picked" / "Assigned by <name>" plus the assignment note (truncated; full text on hover). */
+function AssignmentHint({ escalation, showNote = true }: { escalation: EscalationListItem; showNote?: boolean }) {
+  if (!escalation.assignedToUserId) return null;
+  const how = escalation.assignedBy ? `Assigned by ${escalation.assignedBy.name}` : "Self-picked";
+  return (
+    <div className="min-w-0 text-11 text-text-muted">
+      <span>{how}</span>
+      {showNote && escalation.assignNote && (
+        <span
+          className="mt-0.5 flex min-w-0 items-start gap-1 text-text"
+          title={escalation.assignNote}
+        >
+          <StickyNote className="mt-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden />
+          <span className="truncate">{escalation.assignNote}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 // ─── Page ──────────────────────────────────────────────────────────────────────
 
 export default function Escalations() {
@@ -248,6 +305,11 @@ export default function Escalations() {
     if (e.assignedToUserId !== null && e.assignedToUserId === userId) return "You";
     return e.assignedTo?.name ?? (e.assignedToUserId ? "Assigned" : "Unassigned");
   };
+
+  // Staff pick up unassigned rows; resolve is for the assignee (admin may always resolve).
+  const canPickUp = (e: EscalationListItem) => !isAdmin && e.assignedToUserId === null;
+  const canResolve = (e: EscalationListItem) =>
+    isAdmin || (userId !== undefined && e.assignedToUserId === userId);
 
   const openAssign = (ev: MouseEvent<HTMLButtonElement>, e: EscalationListItem) => {
     ev.stopPropagation();
@@ -381,6 +443,12 @@ export default function Escalations() {
                 </p>
               </div>
 
+              {e.assignedToUserId && (e.assignNote || isAdmin) && (
+                <div className="-mt-1">
+                  <AssignmentHint escalation={e} />
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/50 text-12 text-text-muted">
                 {isAdmin ? (
                   <button
@@ -405,7 +473,8 @@ export default function Escalations() {
                 )}
 
                 <div className="flex items-center gap-2">
-                  <ResolveButton conversationId={conv.id} customerName={name} />
+                  {canPickUp(e) && <PickUpButton escalation={e} customerName={name} />}
+                  {canResolve(e) && <ResolveButton conversationId={conv.id} customerName={name} />}
                   <span className="text-primary font-semibold inline-flex items-center gap-0.5 text-12" aria-hidden>
                     Open <ArrowRight className="w-3.5 h-3.5" />
                   </span>
@@ -466,6 +535,11 @@ export default function Escalations() {
                   </td>
                   <td className="p-3.5">
                     <span className="text-12 font-medium text-text whitespace-nowrap">{assigneeLabel(e)}</span>
+                    {(isAdmin || e.assignNote) && (
+                      <div className="max-w-[12rem]">
+                        <AssignmentHint escalation={e} />
+                      </div>
+                    )}
                   </td>
                   <td className="p-3.5 text-right">
                     <div className="inline-flex items-center gap-2">
@@ -480,7 +554,8 @@ export default function Escalations() {
                           {e.assignedToUserId ? "Reassign" : "Assign"}
                         </button>
                       )}
-                      <ResolveButton conversationId={conv.id} customerName={name} />
+                      {canPickUp(e) && <PickUpButton escalation={e} customerName={name} />}
+                      {canResolve(e) && <ResolveButton conversationId={conv.id} customerName={name} />}
                     </div>
                   </td>
                 </tr>

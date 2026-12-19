@@ -178,6 +178,8 @@ function chain(q: FakeQuery): any {
     values: (v: any) => ((q.values = v), c),
     returning: (f?: any) => ((q.returning = f ?? true), c),
     onConflictDoNothing: () => ((q.onConflictDoNothing = true), c),
+    // Subqueries (`.as("name")`) are never run on their own; the outer query goes to onSelect.
+    as: () => c,
     then: (res: any, rej: any) => Promise.resolve().then(() => execute(q)).then(res, rej),
   };
   return c;

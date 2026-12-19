@@ -38,6 +38,12 @@ export interface EscalationAssignedPayload {
   assignedToUserId: string | null;
 }
 
+export interface EscalationClaimedPayload {
+  escalationId: string;
+  conversationId: string;
+  assignedToUserId: string;
+}
+
 export interface SettingsUpdatedPayload {
   paused: boolean;
 }
@@ -81,6 +87,8 @@ export type RealtimeEnvelope =
     /** Staff member who held the escalation before this change (told they lost it). */
     previousAssigneeId: string | null;
   }
+  /** A staff member (or admin) picked up an unassigned escalation themselves. */
+  | { kind: "escalation:claimed"; businessId: string; payload: EscalationClaimedPayload }
   | { kind: "settings:updated"; businessId: string; payload: SettingsUpdatedPayload }
   | { kind: "customer:updated"; businessId: string; payload: CustomerUpdatedPayload }
   | { kind: "broadcast:updated"; businessId: string; payload: BroadcastUpdatedPayload }
@@ -200,6 +208,11 @@ export async function deliverLocal(env: RealtimeEnvelope): Promise<void> {
       }
       return;
     }
+
+    case "escalation:claimed":
+      // Admin + all staff of the business: everyone else must see it is no longer up for grabs.
+      for (const c of clientsOf(env.businessId)) send(c, "escalation:claimed", env.payload);
+      return;
 
     case "settings:updated":
     case "customer:updated":
