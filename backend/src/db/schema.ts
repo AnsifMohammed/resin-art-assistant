@@ -116,6 +116,12 @@ export const users = pgTable("users", {
   managerId: text("manager_id"),                       // nullable team lead / HR owner
   active: boolean("active").notNull().default(true),   // false = deactivated
   lastLoginAt: timestamp("last_login_at"),
+  mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+  mfaSecretEncrypted: text("mfa_secret_encrypted"),
+  mfaRecoveryHashes: jsonb("mfa_recovery_hashes").$type<string[]>().notNull().default([]),
+  mfaEnabledAt: timestamp("mfa_enabled_at"),
+  mfaRequired: boolean("mfa_required").notNull().default(false),
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -168,6 +174,11 @@ export const customers = pgTable("customers", {
   leadCategory: text("lead_category"),
   fitScore: integer("fit_score"),
   resumeUrl: text("resume_url"),
+  resumeFileName: text("resume_file_name"),
+  resumeMimeType: text("resume_mime_type"),
+  resumeSizeBytes: integer("resume_size_bytes"),
+  roleApplied: text("role_applied"),
+  source: text("source"),
   assignedToUserId: text("assigned_to_user_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -604,11 +615,84 @@ export const attendanceRecords = pgTable("attendance_records", {
   status: attendanceStatusEnum("status").notNull().default("present"),
   breakMinutes: integer("break_minutes").notNull().default(0),
   notes: text("notes"),
+  source: text("source").default("manual"),             // 'manual' | 'login'
+  lateByMinutes: integer("late_by_minutes"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
   uniqueIndex("attendance_user_date_idx").on(t.userId, t.workDate),
   index("attendance_business_date_idx").on(t.businessId, t.workDate),
+]);
+
+// ─── Employee profiles, login tracker, presence ──────────────────────────────
+
+export const employeeProfiles = pgTable("employee_profiles", {
+  id: id(),
+  businessId: businessId(),
+  userId: text("user_id").notNull(),
+  employeeCode: text("employee_code"),
+  phone: text("phone"),
+  dateOfBirth: date("date_of_birth"),                   // YYYY-MM-DD
+  gender: text("gender"),                               // male | female | other | prefer_not
+  addressLine: text("address_line"),
+  city: text("city"),
+  state: text("state"),
+  pincode: text("pincode"),
+  emergencyContactName: text("emergency_contact_name"),
+  emergencyContactPhone: text("emergency_contact_phone"),
+  emergencyContactRelation: text("emergency_contact_relation"),
+  designation: text("designation"),
+  department: text("department"),
+  joiningDate: date("joining_date"),                    // YYYY-MM-DD
+  photoUrl: text("photo_url"),
+  profileCompletedAt: timestamp("profile_completed_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("employee_profiles_user_idx").on(t.userId),
+  index("employee_profiles_business_idx").on(t.businessId),
+]);
+
+// One row per POST /auth/login and /auth/2fa/verify attempt (never passwords/codes)
+export const loginEvents = pgTable("login_events", {
+  id: id(),
+  businessId: businessId(),
+  userId: text("user_id"),
+  emailAttempted: text("email_attempted"),
+  success: boolean("success").notNull(),
+  failureReason: text("failure_reason"),   // invalid_credentials | deactivated | mfa_failed | mfa_required | rate_limited | null
+  mfaUsed: boolean("mfa_used").notNull().default(false),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  deviceLabel: text("device_label"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("login_events_business_created_idx").on(t.businessId, t.createdAt),
+  index("login_events_user_idx").on(t.userId),
+]);
+
+// Current presence per user (status is derived server-side from timestamps)
+export const userPresence = pgTable("user_presence", {
+  userId: text("user_id").primaryKey(),
+  businessId: businessId(),
+  lastHeartbeatAt: timestamp("last_heartbeat_at"),
+  lastActivityAt: timestamp("last_activity_at"),
+  currentStatus: text("current_status").notNull().default("offline"),  // online | idle | offline
+  statusSince: timestamp("status_since"),
+}, (t) => [
+  index("user_presence_business_idx").on(t.businessId),
+]);
+
+export const presenceSessions = pgTable("presence_sessions", {
+  id: id(),
+  businessId: businessId(),
+  userId: text("user_id").notNull(),
+  status: text("status").notNull(),                     // online | idle
+  startedAt: timestamp("started_at").notNull().defaultNow(),
+  endedAt: timestamp("ended_at"),
+}, (t) => [
+  index("presence_sessions_business_started_idx").on(t.businessId, t.startedAt),
+  index("presence_sessions_user_idx").on(t.userId),
 ]);
 
 // ─── Teams & Kanban Task System ──────────────────────────────────────────────
@@ -749,5 +833,37 @@ export const taskAttachments = pgTable("task_attachments", {
   createdAt: createdAt(),
 }, (t) => [
   index("task_attachments_task_idx").on(t.taskId),
+]);
+
+// ─── Recruitment Interviews ──────────────────────────────────────────────────
+
+export const interviewModeEnum = pgEnum("interview_mode", ["online", "onsite"]);
+export const interviewStatusEnum = pgEnum("interview_status", [
+  "scheduled", "rescheduled", "completed", "cancelled",
+]);
+
+export const interviews = pgTable("interviews", {
+  id: id(),
+  businessId: businessId(),
+  customerId: text("customer_id").notNull(),
+  conversationId: text("conversation_id"),
+  scheduledAt: timestamp("scheduled_at").notNull(),
+  durationMinutes: integer("duration_minutes").notNull().default(30),
+  mode: interviewModeEnum("mode").notNull().default("online"),
+  locationOrLink: text("location_or_link"),
+  interviewerUserId: text("interviewer_user_id"),
+  roleApplied: text("role_applied"),
+  status: interviewStatusEnum("status").notNull().default("scheduled"),
+  notes: text("notes"),
+  cancelReason: text("cancel_reason"),
+  confirmationSentAt: timestamp("confirmation_sent_at"),
+  createdByUserId: text("created_by_user_id"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("interviews_business_idx").on(t.businessId),
+  index("interviews_customer_idx").on(t.customerId),
+  index("interviews_business_scheduled_idx").on(t.businessId, t.status, t.scheduledAt),
+  index("interviews_interviewer_idx").on(t.interviewerUserId),
 ]);
 

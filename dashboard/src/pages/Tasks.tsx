@@ -68,6 +68,7 @@ import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import { SlideOver } from "../components/shared/SlideOver.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import { Avatar } from "../components/shared/Avatar.tsx";
+import { UserPresenceDot } from "../components/presence/PresenceDot.tsx";
 import { humanize } from "../lib/format.ts";
 import type { DailyTask, TaskColumn, TaskPriority } from "../api/tasks.ts";
 
@@ -189,7 +190,10 @@ function KanbanCard({
 
         <div className="flex items-center gap-1 shrink-0" title={card.assigneeName}>
           {card.assignedToUserId ? (
-            <Avatar name={card.assigneeName} size="sm" />
+            <>
+              <Avatar name={card.assigneeName} size="sm" />
+              <UserPresenceDot userId={card.assignedToUserId} />
+            </>
           ) : (
             <span className="text-[10px] text-text-muted">Unassigned</span>
           )}
@@ -238,10 +242,14 @@ function KanbanColumn({
   const [submitting, setSubmitting] = useState(false);
 
   const cardsQuery = useColumnCards(boardId, column.id, filters);
-  const cards = useMemo(
-    () => (cardsQuery.data?.pages ?? []).flatMap((p) => p.cards),
-    [cardsQuery.data],
-  );
+  const { user: me, role: myRole } = useAuth();
+  const cards = useMemo(() => {
+    const all = (cardsQuery.data?.pages ?? []).flatMap((p) => p.cards);
+    // Employees only see cards assigned to them or created by them (the API returns the whole team's board).
+    return myRole === "employee"
+      ? all.filter((c) => c.assignedToUserId === me?.id || c.assignedByUserId === me?.id)
+      : all;
+  }, [cardsQuery.data, myRole, me?.id]);
 
   const overWip = column.wipLimit != null && column.cardCount > column.wipLimit;
 
@@ -850,7 +858,8 @@ export default function Tasks() {
   const board = boardQuery.data?.board;
   const columns = boardQuery.data?.columns ?? [];
 
-  const usersQuery = useUsers();
+  // GET /users is team_lead+; employees only need the team member list from /teams.
+  const usersQuery = useUsers({ enabled: !isEmployee });
   const teamMembersList = useMemo(() => {
     if (activeTeam?.members?.length) {
       return activeTeam.members.map((m) => ({ userId: m.userId, name: m.name, role: m.role }));
@@ -1285,6 +1294,7 @@ export default function Tasks() {
                 <div className="flex items-center gap-2">
                   <Avatar name={member.name} size="sm" />
                   <span className="text-13 font-bold text-text">{member.name}</span>
+                  <UserPresenceDot userId={member.userId} />
                   <span className="text-11 text-text-muted">({humanize(member.role)})</span>
                 </div>
                 <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory">

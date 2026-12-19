@@ -4,10 +4,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import * as Sentry from "@sentry/react";
 import { toast } from "sonner";
 import * as authApi from "../api/auth.ts";
+import * as mfaApi from "../api/mfa.ts";
+import { sendOffline as sendPresenceOffline } from "../api/presence.ts";
 import { clearToken, getToken, isApiError, setToken, setUnauthorizedHandler } from "../api/client.ts";
-import type { AuthUser, JwtPayload, Role } from "../types/index.ts";
+import type { AuthUser, JwtPayload, LoginResponse, MfaVerifyRequest, Role } from "../types/index.ts";
 
 export type { AuthUser, Role };
+
+/** Result of the password step: a session, or a 2FA challenge to complete with verifyMfa(). */
+export type LoginOutcome =
+  | { kind: "session"; user: AuthUser }
+  | { kind: "mfa"; challengeToken: string };
 export type AuthStatus = "loading" | "authenticated" | "anonymous";
 
 export interface AuthContextValue {
@@ -19,7 +26,11 @@ export interface AuthContextValue {
   role: Role | null;
   isAdmin: boolean;
   /** Throws ApiError on failure (401 invalid credentials, 403 deactivated, 429 rate limited). */
-  login: (email: string, password: string) => Promise<AuthUser>;
+  login: (email: string, password: string) => Promise<LoginOutcome>;
+  /** Second step for users with 2FA: POST /auth/2fa/verify, then the same session handling as login. */
+  verifyMfa: (body: MfaVerifyRequest) => Promise<AuthUser>;
+  /** Re-fetch GET /auth/me (e.g. after the profile is completed or 2FA changes). */
+  refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -143,9 +154,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) Sentry.setUser({ id: user.id, role: user.role } as Sentry.User);
   }, [user]);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const res = await authApi.login({ email: email.trim().toLowerCase(), password });
+  const startSession = useCallback(
+    async (res: LoginResponse) => {
       // Fresh start: nothing from a previous session may be shown to this user.
       queryClient.clear();
       await purgeDeviceState();
@@ -157,7 +167,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const login = useCallback(
+    async (email: string, password: string): Promise<LoginOutcome> => {
+      const res = await authApi.login({ email: email.trim().toLowerCase(), password });
+      if ("mfaRequired" in res && res.mfaRequired) {
+        return { kind: "mfa", challengeToken: res.challengeToken };
+      }
+      return { kind: "session", user: await startSession(res as LoginResponse) };
+    },
+    [startSession],
+  );
+
+  const verifyMfa = useCallback(
+    async (body: MfaVerifyRequest) => startSession(await mfaApi.verifyMfa(body)),
+    [startSession],
+  );
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const { user: me } = await authApi.me();
+      setUser(me);
+    } catch {
+      /* keep the current user; the 401 handler covers expired sessions */
+    }
+  }, []);
+
   const logout = useCallback(async () => {
+    // Tell the server we are offline while the token is still valid (keepalive fetch, best effort).
+    sendPresenceOffline();
     // Stateless server-side; best effort, never block logout on it.
     await authApi.logout().catch(() => undefined);
     clearSession();
@@ -177,9 +214,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user?.role === "hr_manager" ||
         user?.role === "team_lead",
       login,
+      verifyMfa,
+      refreshUser,
       logout,
     }),
-    [status, user, login, logout],
+    [status, user, login, verifyMfa, refreshUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

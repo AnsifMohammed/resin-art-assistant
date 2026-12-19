@@ -20,6 +20,7 @@ import {
   CheckSquare,
   Clock,
   BarChart2,
+  Activity,
 } from "lucide-react";
 import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { KnowvyaLogo } from "../shared/SabaLogo.tsx";
@@ -78,6 +79,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
       { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
       { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
       { to: "/users", label: "Users", icon: UserCheck },
+      { to: "/login-activity", label: "Login Activity", icon: Activity },
       { to: "/teams", label: "Teams", icon: UsersRound },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
@@ -90,7 +92,7 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/inbox", label: "My Inbox", icon: Inbox },
       { to: "/tasks", label: "My Tasks", icon: CheckSquare },
-      { to: "/hr", label: "Attendance", icon: Clock },
+      { to: "/hr", label: "My Attendance", icon: Clock },
       { to: "/escalations", label: "Escalations Queue", icon: AlertOctagon, badgeKey: "escalations" },
     ],
   },
@@ -275,7 +277,12 @@ export function Sidebar() {
       <div className="p-2 border-t border-border">
         {!collapsed ? (
           <div className="flex items-center justify-between p-2 rounded-lg bg-surface-muted/60">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <NavLink
+              to="/profile"
+              title="My profile"
+              aria-label="My profile"
+              className="flex items-center gap-2.5 min-w-0 rounded-md hover:opacity-80 transition"
+            >
               <Avatar name={user?.name ?? "?"} size="sm" />
               <div className="min-w-0 flex flex-col">
                 <span className="text-xs font-semibold text-text truncate">
@@ -285,7 +292,7 @@ export function Sidebar() {
                   {role ? humanize(role) : ""}
                 </span>
               </div>
-            </div>
+            </NavLink>
             <button
               type="button"
               onClick={() => void logout()}
@@ -298,7 +305,9 @@ export function Sidebar() {
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2 py-1">
-            <Avatar name={user?.name ?? "?"} size="sm" />
+            <NavLink to="/profile" title="My profile" aria-label="My profile" className="rounded-full hover:opacity-80 transition">
+              <Avatar name={user?.name ?? "?"} size="sm" />
+            </NavLink>
             <button
               type="button"
               onClick={() => void logout()}

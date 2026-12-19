@@ -15,6 +15,7 @@ import { checkAndSendReminders } from "./jobs/sendReminder.ts";
 import { processIgCommentJob, type ProcessIgCommentParams } from "./jobs/processIgComment.ts";
 import { runPeriodicDigest } from "./jobs/periodicDigest.ts";
 import { checkOverdueTasks } from "./jobs/overdueTasks.ts";
+import { runPresenceSweep } from "./jobs/presenceSweep.ts";
 
 export async function startWorkers(): Promise<void> {
   const queue = await initQueue();
@@ -22,6 +23,7 @@ export async function startWorkers(): Promise<void> {
     // No pg-boss: scheduled broadcasts are still dispatched, in-process.
     startInlineBroadcastDispatcher();
     startInlineTokenRefresh();
+    startInlinePresenceSweep();
     return;
   }
 
@@ -99,6 +101,12 @@ export async function startWorkers(): Promise<void> {
       await runPeriodicDigest(4);
     });
 
+    // 6b. Presence sweeper (every minute): stale heartbeats -> offline, close sessions
+    await boss.schedule(QUEUES.presenceSweep, "* * * * *");
+    await boss.work(QUEUES.presenceSweep, async () => {
+      await runPresenceSweep();
+    });
+
     // 7. Overdue daily tasks checker (every 30 minutes)
     await boss.schedule(QUEUES.overdueTasks, "*/30 * * * *");
     await boss.work(QUEUES.overdueTasks, async () => {
@@ -123,7 +131,22 @@ function startInlineTokenRefresh(): void {
   inlineTokenRefreshTimer.unref();
 }
 
+let inlinePresenceSweepTimer: NodeJS.Timeout | null = null;
+
+/** Without pg-boss: run the presence sweeper every minute, in-process. */
+function startInlinePresenceSweep(): void {
+  if (config.NODE_ENV === "test" || inlinePresenceSweepTimer) return;
+  inlinePresenceSweepTimer = setInterval(() => {
+    runPresenceSweep().catch((err: unknown) => logger.error({ err }, "Inline presence sweep failed"));
+  }, 60_000);
+  inlinePresenceSweepTimer.unref();
+}
+
 export async function stopWorkers(): Promise<void> {
+  if (inlinePresenceSweepTimer) {
+    clearInterval(inlinePresenceSweepTimer);
+    inlinePresenceSweepTimer = null;
+  }
   clearInlineTimers();
   stopInlineBroadcastDispatcher();
   if (inlineTokenRefreshTimer) {

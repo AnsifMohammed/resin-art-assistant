@@ -11,6 +11,8 @@ import {
   Palette,
   ChevronDown,
   LogOut as LogOutIcon,
+  UserCircle,
+  KeyRound,
   Sparkles,
   Maximize,
   Minimize,
@@ -527,7 +529,8 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const checkOut = useCheckOut();
 
   const currentPath = location.pathname;
-  const pageMeta = PAGE_TITLES[currentPath] ?? {
+  const isHrPlus = role === "super_admin" || role === "hr_manager";
+  const pageMeta = (currentPath === "/hr" && !isHrPlus ? { title: "My Attendance", section: "Workspace" } : PAGE_TITLES[currentPath]) ?? {
     title: pageTitle ?? (currentPath.startsWith("/conversations/") ? "Conversation" : "Dashboard"),
     section: currentPath.startsWith("/conversations/") ? "Escalations" : "Overview",
   };
@@ -717,6 +720,32 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
                   ))}
                 </div>
               </div>
+
+              {/* My Profile */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  navigate("/profile");
+                }}
+                className="w-full mt-2 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-text hover:bg-surface-muted transition"
+              >
+                <UserCircle size={14} />
+                <span>My profile &amp; security</span>
+              </button>
+
+              {/* Change Password */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  navigate("/change-password");
+                }}
+                className="w-full mt-1 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-text hover:bg-surface-muted transition"
+              >
+                <KeyRound size={14} />
+                <span>Change password</span>
+              </button>
 
               {/* Log Out */}
               <button

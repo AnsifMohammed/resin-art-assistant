@@ -74,7 +74,13 @@ export async function sendEscalationAlert(opts: EscalationAlertOptions): Promise
   }
 }
 
-export async function sendStaffWelcome(opts: StaffWelcomeOptions): Promise<void> {
+export interface EmailSendResult {
+  sent: boolean;
+  reason?: "resend_unconfigured" | "send_failed";
+  error?: string;
+}
+
+export async function sendStaffWelcome(opts: StaffWelcomeOptions): Promise<EmailSendResult> {
   const subject = "Your dashboard access";
   const html = `
     <h2>Welcome, ${escapeHtml(opts.name)}!</h2>
@@ -87,7 +93,7 @@ export async function sendStaffWelcome(opts: StaffWelcomeOptions): Promise<void>
 
   if (!resend) {
     logger.info("Staff welcome email logged (RESEND_API_KEY unset)");
-    return;
+    return { sent: false, reason: "resend_unconfigured" };
   }
 
   try {
@@ -97,8 +103,14 @@ export async function sendStaffWelcome(opts: StaffWelcomeOptions): Promise<void>
       subject,
       html,
     });
+    return { sent: true };
   } catch (err) {
     logger.error({ err, to: opts.to }, "Failed to send welcome email via Resend");
+    return {
+      sent: false,
+      reason: "send_failed",
+      error: err instanceof Error ? err.message : "Failed to send email",
+    };
   }
 }
 

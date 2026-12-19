@@ -212,6 +212,48 @@ const CANDIDATES: CandidateSeed[] = [
   { name: "Jithin Raj", ch: "instagram", handle: "jithin.raj.demo", lang: "manglish", stage: "rejected", exp: 0, skills: ["Sales"], roles: ["Inside Sales Executive"], category: "Sales & BPO", city: "Kannur", ctc: "₹2.4 LPA", optedOut: true, assigned: null, createdDaysAgo: 19 },
   { name: "Sowmya Ganesh", ch: "whatsapp", lang: "english", stage: "rejected", exp: 8, skills: ["Java", "Spring", "Team Leadership"], roles: ["Engineering Manager"], category: "IT / Tech", city: "Chennai", ctc: "₹24 LPA", resume: true, notes: "Over-qualified for current openings.", assigned: "lead", createdDaysAgo: 24 },
   { name: "Abdul Rasheed", ch: "whatsapp", lang: "english", stage: "rejected", exp: 2, skills: ["Accounts", "Tally"], roles: ["Accounts Executive"], category: "Finance", city: "Kochi", ctc: "₹3.2 LPA", assigned: null, createdDaysAgo: 15 },
+  // 41-72: second batch with conversations (see PLANS)
+  { name: "Rohit Chandran", ch: "whatsapp", lang: "english", stage: "screened", exp: 3, skills: ["Python", "Django", "FastAPI", "PostgreSQL"], roles: ["Python Backend Developer"], category: "IT / Tech", city: "Kochi", ctc: "₹9 LPA", resume: true, assigned: "lead" },
+  { name: "Swetha Ramesh", ch: "whatsapp", lang: "english", stage: "interview", exp: 4, skills: ["AWS", "Kubernetes", "Terraform", "Jenkins"], roles: ["DevOps Engineer"], category: "IT / Tech", city: "Coimbatore", ctc: "₹13 LPA", resume: true, notes: "CKA certified. Technical round Friday 11 AM.", fav: true, assigned: "lead" },
+  { name: "Jishnu Prakash", ch: "instagram", handle: "jishnu.qa.demo", lang: "manglish", stage: "screened", exp: 2, skills: ["Selenium", "Java", "TestNG", "Postman"], roles: ["QA Automation Engineer"], category: "IT / Tech", city: "Kochi", ctc: "₹5 LPA", resume: true, assigned: "emp" },
+  { name: "Murali Krishnan", ch: "whatsapp", lang: "tamil", stage: "shortlisted", exp: 4, skills: ["Java", "Spring Boot", "Docker", "MySQL"], roles: ["Java Backend Developer"], category: "IT / Tech", city: "Chennai", ctc: "₹11 LPA", resume: true, assigned: "lead" },
+  { name: "Ann Mariya Jose", ch: "instagram", handle: "ann.designs.demo", lang: "english", stage: "screened", exp: 2, skills: ["Figma", "UX Research", "Prototyping"], roles: ["UI/UX Designer"], category: "IT / Tech", city: "Kochi", ctc: "₹6 LPA", resume: true, assigned: "hr" },
+  { name: "Athira Babu", ch: "whatsapp", lang: "malayalam", stage: "new", exp: 0, skills: ["Telecalling", "Malayalam"], roles: ["Telecaller"], category: "Sales & BPO", city: "Thrissur", ctc: "₹2 LPA", notes: "No CV yet. Plus two Commerce, 20 yrs.", assigned: null },
+  { name: "Gayathri Sankar", ch: "whatsapp", lang: "english", stage: "screened", exp: 0, skills: ["Recruitment", "MS Excel", "Communication"], roles: ["HR Executive"], category: "Operations", city: "Coimbatore", ctc: "₹2.8 LPA", resume: true, assigned: "hr" },
+  { name: "Sreerag Nair", ch: "instagram", handle: "sreerag.growth.demo", lang: "manglish", stage: "shortlisted", exp: 2, skills: ["Meta Ads", "Google Ads", "SEO"], roles: ["Digital Marketing Executive"], category: "General", city: "Coimbatore", ctc: "₹5 LPA", resume: true, assigned: "emp" },
+  { name: "Hemanth Kumar", ch: "whatsapp", lang: "english", stage: "shortlisted", exp: 5, skills: ["Node.js", "React", "MongoDB"], roles: ["Full Stack Developer"], category: "IT / Tech", city: "Bengaluru", ctc: "₹14 LPA", resume: true, notes: "90 days notice. Asking for buyout + joining bonus. Competing offer, deadline Friday.", prio: true, assigned: "lead" },
+  { name: "Shameer Ali", ch: "instagram", handle: "shameer.sales.demo", lang: "manglish", stage: "new", exp: 3, skills: ["Field Sales", "Customer Handling"], roles: ["Sales Executive"], category: "Sales & BPO", city: "Malappuram", ctc: "₹3.2 LPA", notes: "Wants Gulf placement; we only place in India.", assigned: null },
+  { name: "Nimisha Thomas", ch: "whatsapp", lang: "manglish", stage: "interview", exp: 1, skills: ["Customer Support", "Voice Process"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Kottayam", shift: "Rotational", ctc: "₹2.8 LPA", resume: true, assigned: "hr" },
+  { name: "Kalaiselvi Murugan", ch: "whatsapp", lang: "tamil", stage: "interview", exp: 0, skills: ["Customer Support", "Tamil", "English"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Coimbatore", ctc: "₹2.4 LPA", assigned: "emp" },
+  { name: "Vinod Kumar", ch: "whatsapp", lang: "english", stage: "placed", exp: 3, skills: ["React", "Node.js", "AWS"], roles: ["Full Stack Developer"], category: "IT / Tech", city: "Coimbatore", ctc: "₹9 LPA", resume: true, notes: "Offer revised to 9 LPA fixed and accepted.", fav: true, assigned: "hr" },
+  { name: "Senthil Kumar", ch: "whatsapp", lang: "tamil", stage: "screened", exp: 1, skills: ["Voice Process", "Tamil"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Erode", ctc: "₹2.6 LPA", notes: "Prefers phone calls after 6 PM.", assigned: "hr" },
+  { name: "Anagha Raj", ch: "whatsapp", lang: "malayalam", stage: "placed", exp: 1, skills: ["Customer Support", "Malayalam", "English"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Kochi", ctc: "₹2.8 LPA", notes: "Placed. Joining Monday 9:30 AM.", assigned: "emp" },
+  { name: "Pavithra S", ch: "whatsapp", lang: "english", stage: "new", exp: 0, skills: ["Communication", "English"], roles: ["Inside Sales Executive", "Customer Support Associate"], category: "Sales & BPO", city: "Coimbatore", ctc: "₹2.4 LPA", notes: "Pre-registered for Saturday walk-in.", assigned: null },
+  { name: "Ajmal Hussain", ch: "whatsapp", lang: "english", stage: "screened", exp: 2, skills: ["Python", "Django", "REST APIs"], roles: ["Python Backend Developer"], category: "IT / Tech", city: "Kozhikode", ctc: "₹6 LPA", resume: true, assigned: "emp" },
+  { name: "Deepika Raman", ch: "instagram", handle: "deepika.devops.demo", lang: "english", stage: "interview", exp: 3, skills: ["AWS", "Docker", "Kubernetes", "GitHub Actions"], roles: ["DevOps Engineer"], category: "IT / Tech", city: "Chennai", ctc: "₹11 LPA", resume: true, assigned: "lead" },
+  { name: "Arun Kumar S", ch: "whatsapp", lang: "tamil", stage: "screened", exp: 2, skills: ["Telecalling", "Tamil", "Hindi"], roles: ["Inside Sales Executive"], category: "Sales & BPO", city: "Coimbatore", ctc: "₹3.2 LPA", resume: true, assigned: "emp" },
+  { name: "Krishnapriya V", ch: "whatsapp", lang: "malayalam", stage: "new", exp: 1, skills: ["Customer Support", "Typing"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Kollam", shift: "Rotational", ctc: "₹2.6 LPA", resume: true, assigned: null },
+  { name: "Tharun Raj", ch: "instagram", handle: "tharun.codes.demo", lang: "english", stage: "interview", exp: 2, skills: ["React", "Node.js", "TypeScript"], roles: ["Full Stack Developer"], category: "IT / Tech", city: "Coimbatore", ctc: "₹7 LPA", resume: true, assigned: "lead" },
+  { name: "Riyas Rahman", ch: "whatsapp", lang: "manglish", stage: "new", exp: 0, skills: ["Sales", "Communication"], roles: ["Inside Sales Executive"], category: "Sales & BPO", city: "Kochi", ctc: "₹2.4 LPA", resume: true, assigned: null },
+  { name: "Monisha Prabhu", ch: "whatsapp", lang: "english", stage: "shortlisted", exp: 0, skills: ["Recruitment", "HR Operations"], roles: ["HR Executive"], category: "Operations", city: "Coimbatore", ctc: "₹3 LPA", resume: true, assigned: "hr" },
+  { name: "Vasanth Kumar", ch: "whatsapp", lang: "tamil", stage: "interview", exp: 3, skills: ["Java", "Spring Boot", "Kafka"], roles: ["Java Backend Developer"], category: "IT / Tech", city: "Coimbatore", ctc: "₹10 LPA", resume: true, assigned: "lead" },
+  { name: "Sandra Philip", ch: "instagram", handle: "sandra.ux.demo", lang: "english", stage: "shortlisted", exp: 3, skills: ["Figma", "Design Systems", "Prototyping"], roles: ["UI/UX Designer"], category: "IT / Tech", city: "Bengaluru", ctc: "₹8 LPA", resume: true, fav: true, assigned: "hr" },
+  { name: "Albin Thomas", ch: "whatsapp", lang: "manglish", stage: "new", exp: 1, skills: ["Manual Testing", "Selenium", "Postman"], roles: ["QA Automation Engineer"], category: "IT / Tech", city: "Ernakulam", ctc: "₹4 LPA", resume: true, assigned: null },
+  { name: "Ramesh Babu", ch: "whatsapp", lang: "english", stage: "interview", exp: 2, skills: ["Inside Sales", "CRM"], roles: ["Inside Sales Executive"], category: "Sales & BPO", city: "Salem", ctc: "₹3.4 LPA", assigned: "lead" },
+  { name: "Fousiya Basheer", ch: "instagram", handle: "fousiya.mktg.demo", lang: "manglish", stage: "screened", exp: 1, skills: ["SEO", "Content Writing", "Canva"], roles: ["Digital Marketing Executive"], category: "General", city: "Kozhikode", ctc: "₹3.5 LPA", resume: true, assigned: "emp" },
+  { name: "Prakash Raj", ch: "whatsapp", lang: "english", stage: "shortlisted", exp: 3, skills: ["Bulk Hiring", "Sourcing", "Excel"], roles: ["Talent Acquisition Specialist"], category: "Operations", city: "Coimbatore", ctc: "₹4.6 LPA", resume: true, prio: true, assigned: "hr" },
+  { name: "Lavanya Suresh", ch: "whatsapp", lang: "english", stage: "screened", exp: 2, skills: ["Sourcing", "LinkedIn Recruiter", "Naukri"], roles: ["Talent Acquisition Specialist"], category: "Operations", city: "Coimbatore", shift: "Day", ctc: "₹4.4 LPA", resume: true, assigned: "hr" },
+  { name: "Sharath Menon", ch: "whatsapp", lang: "english", stage: "screened", exp: 1, skills: ["SEO", "Social Media"], roles: ["Inside Sales Executive", "Digital Marketing Executive"], category: "General", city: "Palakkad", ctc: "₹3 LPA", resume: true, notes: "Immediate joiner.", assigned: "emp" },
+  { name: "Nazrin Fathima", ch: "instagram", handle: "nazrin.f.demo", lang: "english", stage: "rejected", exp: 0, skills: ["Chat Support"], roles: ["Customer Support Associate"], category: "Sales & BPO", city: "Kannur", shift: "Rotational", ctc: "₹2.2 LPA", notes: "Did not clear typing test (22 WPM).", assigned: null },
+  // 73-80: no conversation yet (portal imports / walk-ins)
+  { name: "Sruthi Lakshmanan", ch: "whatsapp", lang: "english", stage: "new", exp: 0, skills: ["Accounts", "Tally", "MS Excel"], roles: ["Accounts Executive"], category: "Finance", city: "Coimbatore", ctc: "₹2.4 LPA", assigned: "emp", createdDaysAgo: 0.05 },
+  { name: "Dhanush Kumar", ch: "whatsapp", lang: "tamil", stage: "new", exp: 1, skills: ["Telecalling", "Tamil"], roles: ["Telecaller"], category: "Sales & BPO", city: "Madurai", ctc: "₹2.2 LPA", assigned: null, createdDaysAgo: 0.1 },
+  { name: "Ashwin George", ch: "instagram", handle: "ashwin.dev.demo", lang: "english", stage: "new", exp: 2, skills: ["Python", "Django", "React"], roles: ["Python Backend Developer"], category: "IT / Tech", city: "Kochi", ctc: "₹6 LPA", resume: true, assigned: "lead", createdDaysAgo: 0.08 },
+  { name: "Mahesh Iyer", ch: "whatsapp", lang: "english", stage: "new", exp: 5, skills: ["Accounts", "GST", "TDS", "Tally"], roles: ["Accounts Executive"], category: "Finance", city: "Chennai", ctc: "₹5.5 LPA", resume: true, assigned: null, createdDaysAgo: 0.12 },
+  { name: "Revathy Nair", ch: "whatsapp", lang: "malayalam", stage: "shortlisted", exp: 2, skills: ["HR Operations", "Payroll", "Excel"], roles: ["HR Executive"], category: "Operations", city: "Kochi", ctc: "₹3.6 LPA", resume: true, assigned: "hr", createdDaysAgo: 5 },
+  { name: "Naveen Raj", ch: "whatsapp", lang: "english", stage: "placed", exp: 3, skills: ["Selenium", "Java", "API Testing"], roles: ["QA Automation Engineer"], category: "IT / Tech", city: "Coimbatore", ctc: "₹7 LPA", resume: true, notes: "Placed. Joined client on 15 Dec.", fav: true, assigned: "lead", createdDaysAgo: 21 },
+  { name: "Jasmine Fernandez", ch: "instagram", handle: "jasmine.f.demo", lang: "english", stage: "rejected", exp: 1, skills: ["Graphic Design", "Canva"], roles: ["UI/UX Designer"], category: "IT / Tech", city: "Kochi", ctc: "₹3 LPA", notes: "Portfolio not UX-focused; suggested reapplying after a UX course.", assigned: null, createdDaysAgo: 18 },
+  { name: "Karthikeyan M", ch: "whatsapp", lang: "tamil", stage: "rejected", exp: 0, skills: ["Sales"], roles: ["Inside Sales Executive"], category: "Sales & BPO", city: "Coimbatore", ctc: "₹2.4 LPA", notes: "Did not turn up for 2 scheduled interviews.", assigned: "emp", createdDaysAgo: 26 },
 ];
 
 const FIT_RANGE: Record<LeadStage, [number, number]> = {
@@ -550,6 +592,204 @@ const SCRIPTS: Record<string, Script> = {
       { w: "c", t: "Thanks" },
     ],
   },
+  // ── Second batch ──
+  N1: {
+    tag: "screening",
+    turns: [
+      { w: "c", t: "Hi, do you have Python developer openings? I work with Django and FastAPI", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 😊 We have a Python Backend Developer requirement (Django / FastAPI, 2–5 yrs) with a client in Kochi and Remote. How many years of experience do you have, and what's your notice period?" },
+      { w: "c", t: "{exp} years. Notice is 45 days, current CTC 6 LPA", i: "experience_share" },
+      { w: "ai", t: "Thanks! The band is ₹6 – 12 LPA depending on the client round. Have you worked with PostgreSQL, Celery or AWS?" },
+      { w: "c", t: "Yes Postgres and Celery, AWS basics (EC2, S3)", i: "experience_share" },
+      { w: "ai", t: "That's a solid match 👍 Please share your updated CV (PDF), and add your GitHub link in it if you have one." },
+      { w: "c", t: "Sharing my CV, GitHub link is inside", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Received ✅ Our tech recruiter will review it today. Are weekday evenings okay for a 30-min technical screen?" },
+      { w: "c", t: "Yes, after 6 PM works", i: "availability" },
+      { w: "ai", t: "Noted! We'll confirm the slot here by tomorrow 📅" },
+    ],
+  },
+  N2: {
+    tag: "interview_scheduled",
+    turns: [
+      { w: "c", t: "Hello, looking for DevOps roles. Kubernetes, Terraform, Jenkins. {exp} yrs", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 👋 We have a DevOps Engineer opening (3–6 yrs, AWS + Kubernetes) with a Coimbatore product client, hybrid. What's your current & expected CTC?" },
+      { w: "c", t: "Current 9, expecting {ctc}", i: "experience_share" },
+      { w: "ai", t: "That's within the client's range (₹8 – 16 LPA). Please share your CV (PDF) and mention any certifications (CKA / AWS)." },
+      { w: "c", t: "CKA certified. CV attached", m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Excellent, CKA is a big plus ✅ Shall I book the first technical round? Slots: Thu 4 PM or Fri 11 AM." },
+      { w: "c", t: "Fri 11 AM please", s: true, i: "availability" },
+      { w: "ai", t: "Booked! Technical round on Friday 11:00 AM over Google Meet. The link will be shared 1 hour before 📅" },
+      { w: "sys", t: "Interview scheduled · Fri 11:00 AM IST · DevOps Engineer · Google Meet" },
+      { w: "c", t: "Thanks, will be there" },
+    ],
+  },
+  N3: {
+    tag: "screening",
+    turns: [
+      { w: "c", t: "Hi, automation testing job undo? Selenium + Java ariyam", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 😊 Undu, QA Automation Engineer opening undu (Selenium, TestNG, API testing), Kochi / Remote. Ethra years experience undu?" },
+      { w: "c", t: "{exp} years. Postman um RestAssured um use cheythittund", i: "experience_share" },
+      { w: "ai", t: "Super! Salary band ₹4 – 8 LPA aanu. Notice period ethra?" },
+      { w: "c", t: "15 days, venamenkil immediate aakkam", i: "availability" },
+      { w: "ai", t: "Nallathu 👍 CV PDF ivide ayakkamo?" },
+      { w: "c", t: "Ayachittund", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Kitti, thanks {first}! ✅ Oru cheriya online test (45 min) undakum. Link email-il varum." },
+      { w: "c", t: "Test-il enthokke chodikkum?", i: "business_info" },
+      { w: "ai", t: "Selenium locators, TestNG annotations, pinne oru API testing scenario. Practice cheythu vecho 💪" },
+    ],
+  },
+  N4: {
+    tag: "screening",
+    turns: [
+      { w: "c", t: "Vanakkam, Java developer opening irukka? Spring Boot la {exp} years experience", i: "job_enquiry" },
+      { w: "ai", t: "Vanakkam {first}! 😊 Aamaa, Java Backend Developer (Spring Boot, Microservices) opening Chennai & Coimbatore la irukku. Unga current CTC and notice period enna?" },
+      { w: "c", t: "Current 7 LPA, notice 30 days", i: "experience_share" },
+      { w: "ai", t: "Nalla match! Band ₹7 – 14 LPA. Kafka or Docker experience irukka?" },
+      { w: "c", t: "Docker irukku, Kafka konjam theriyum", i: "experience_share" },
+      { w: "ai", t: "Super 👍 Unga CV (PDF) anuppunga please." },
+      { w: "c", t: "Anupitten", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Kidaichiduchu, nandri! ✅ Unga profile client kitta share pannirukkom. 2 days la update kodukkurom." },
+      { w: "c", t: "Update edhavadhu irukka?", s: true, i: "job_enquiry" },
+      { w: "ai", t: "{first}, client unga profile shortlist pannirukkanga 🎉 Technical round slot konjam neram la share pannuvom." },
+    ],
+  },
+  N5: {
+    tag: "screening",
+    turns: [
+      { w: "c", t: "Hi! Are you hiring UI/UX designers? I have {exp} yrs in Figma", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 🎨 Yes, we have a UI/UX Designer opening (1–4 yrs, Figma, design systems) for a SaaS client in Coimbatore / Hybrid. Could you share your portfolio link?" },
+      { w: "c", t: "Here's my portfolio", m: "https://example.com/portfolio/uiux-case-studies.pdf", i: "resume_submit" },
+      { w: "ai", t: "Thanks, received ✅ Do you also have experience with user research or usability testing?" },
+      { w: "c", t: "Yes, I ran usability tests for a fintech app last year", i: "experience_share" },
+      { w: "ai", t: "Lovely 👍 The band is ₹4 – 9 LPA. What's your expected CTC and notice period?" },
+      { w: "c", t: "Expecting {ctc}, notice 30 days", i: "experience_share" },
+      { w: "ai", t: "Noted! Please also share your CV (PDF) so we can send the full profile to the client." },
+      { w: "c", t: "CV attached", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Got it {first}! ✅ The client's design lead will review your portfolio and we'll update you within 2 working days." },
+    ],
+  },
+  N6: {
+    tag: "new_enquiry",
+    turns: [
+      { w: "c", t: "ഹലോ, telecalling ജോലി ഉണ്ടോ? Plus two കഴിഞ്ഞു", i: "job_enquiry" },
+      { w: "ai", t: "ഹലോ {first}! 😊 ഉണ്ട്, Telecaller / Inside Sales ഒഴിവുകൾ ഉണ്ട്, freshers-ന് apply ചെയ്യാം. ഏത് city ആണ് നല്ലത്?" },
+      { w: "c", t: "{city} അല്ലെങ്കിൽ Kochi", i: "location_query" },
+      { w: "ai", t: "Kochi-ൽ day shift ഒഴിവുണ്ട്. Salary ₹1.8 – 2.6 LPA + incentives. Malayalam കൂടാതെ English സംസാരിക്കാമോ?" },
+      { w: "c", t: "English കുറച്ച് അറിയാം, Malayalam നന്നായി", i: "experience_share" },
+      { w: "ai", t: "മതി 👍 CV ഉണ്ടെങ്കിൽ അയക്കൂ, ഇല്ലെങ്കിൽ പേര്, വയസ്സ്, qualification ഇവിടെ type ചെയ്താൽ മതി." },
+      { w: "c", t: "CV ഇല്ല. {first}, 20 വയസ്സ്, Plus two Commerce", s: true, i: "experience_share" },
+      { w: "ai", t: "നന്ദി {first}! ✅ Details save ചെയ്തു. നാളെ HR team വിളിക്കും 📞" },
+      { w: "c", t: "ok thank you", i: "greeting" },
+    ],
+  },
+  N7: {
+    tag: "follow_up",
+    turns: [
+      { w: "c", t: "Good morning. I'm an MBA HR fresher, any HR executive openings?", i: "job_enquiry" },
+      { w: "ai", t: "Good morning {first}! 😊 We have HR Executive (Operations) and Talent Acquisition Trainee openings in Coimbatore. Have you done any internship in recruitment or payroll?" },
+      { w: "c", t: "Yes, 3 month internship in recruitment at a staffing firm", i: "experience_share" },
+      { w: "ai", t: "That helps a lot 👍 The trainee role is ₹2.4 – 3.2 LPA with a 6-month path to Talent Acquisition Specialist. Interested?" },
+      { w: "c", t: "Yes interested. Is it work from office?", i: "location_query" },
+      { w: "ai", t: "Yes, work from office in Peelamedu, Coimbatore, Mon–Sat, 9:30 AM – 6:30 PM. Please share your CV (PDF)." },
+      { w: "c", t: "Attached my CV", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Received ✅ Thanks {first}! HR will call you for a quick screen." },
+      { w: "c", t: "Hi, haven't got the call yet", s: true, i: "job_enquiry" },
+      { w: "ai", t: "Sorry for the wait, {first} 🙏 I've nudged the HR team, you'll get a call before 1 PM today." },
+    ],
+  },
+  N8: {
+    tag: "screening",
+    turns: [
+      { w: "c", t: "Hi, digital marketing opening reel-il kandu. Details parayamo?", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 😊 Digital Marketing Executive (SEO, Meta Ads, content), Coimbatore / Hybrid, 1–3 yrs, ₹3 – 5.5 LPA. Ethra years experience undu?" },
+      { w: "c", t: "{exp} years, Meta ads um Google ads um handle cheyyunnund", i: "experience_share" },
+      { w: "ai", t: "Kollam! Monthly ad spend ethra vare handle cheythittund?" },
+      { w: "c", t: "Around 2 lakh per month, 4 clients", i: "experience_share" },
+      { w: "ai", t: "Nalla experience 👍 CV-um 1–2 campaign results-um share cheyyamo?" },
+      { w: "c", t: "Ithaa CV, campaign report um ithil und", s: true, m: "resume", i: "resume_submit" },
+      { w: "ai", t: "Kitti ✅ Thanks {first}! Marketing head review cheythittu interview schedule cheyyam." },
+    ],
+  },
+  N9: {
+    tag: "follow_up",
+    turns: [
+      { w: "c", t: "Hi, I'm shortlisted for the Node.js role", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! 🎉 Yes, you're shortlisted for the Full Stack Developer client round. Anything I can help with?" },
+      { w: "c", t: "My notice is 90 days. Will the client do a notice buyout? And any joining bonus?", i: "salary_query", esc: "intent_salary_query" },
+      { w: "ai", t: "Good question, {first}. Buyout and joining bonus are decided by the client, so I'm connecting you with our recruiter 🙏" },
+      { w: "sys", t: "Escalated to HR team · salary query" },
+      { w: "c", t: "Ok. I have another offer, need an answer by Friday" },
+      { w: "c", t: "Please let me know soon", g: 4 },
+      { w: "c", t: "Any update on the buyout?", s: true },
+    ],
+  },
+  N10: {
+    tag: "new_enquiry",
+    turns: [
+      { w: "c", t: "Hi, gulf job undo? Dubai il sales", i: "job_enquiry" },
+      { w: "ai", t: "Hi {first}! Currently our openings are in India (Coimbatore, Chennai, Kochi, Bengaluru, Remote). Are you open to Indian locations?" },
+      { w: "c", t: "India venda. Visa processing ningal cheyyumo? Ethra fees?", i: "unknown", esc: "intent_unknown" },
+      { w: "ai", t: "Visa / overseas placement details ente kayyil illa, {first}. Recruiter-ne connect cheyyam, avar reply tharum 🙏" },
+      { w: "sys", t: "Escalated to HR team · unknown intent" },
+      { w: "c", t: "Ok wait cheyyam" },
+    ],
+  },
+  N11: {
+    tag: "offer_sent",
+    turns: [
+      { w: "c", t: "Hi, the client HR called me with an offer of 8.5 LPA", i: "job_enquiry" },
+      { w: "ai", t: "Congratulations {first}! 🎉 Our recruiter will reach out to walk you through the offer details." },
+      { w: "ow", t: "Hi {first}, recruiter here. Congratulations! The 8.5 LPA is fixed + 10% variable. Any questions before you accept?", g: 15 },
+      { w: "c", t: "Can they make it 9 fixed? My current is 7.2", i: "salary_query" },
+      { w: "ow", t: "Let me speak to the client HR. Give me till evening 👍", g: 20 },
+      { w: "c", t: "Sure" },
+      { w: "ow", t: "Good news! The client agreed to 9 LPA fixed ✅ Revised offer letter will come by email today.", s: true },
+      { w: "c", t: "Thank you so much! Accepting it 🙏" },
+      { w: "ow", t: "Wonderful. Please share your resignation acceptance once your current company confirms.", g: 5 },
+      { w: "c", t: "Will do" },
+    ],
+  },
+  N12: {
+    tag: "follow_up",
+    turns: [
+      { w: "c", t: "Vanakkam, customer support job pathi kekkanum", i: "job_enquiry" },
+      { w: "ai", t: "Vanakkam {first}! 😊 Customer Support Associate openings Coimbatore la irukku, rotational shift, ₹2.2 – 3.6 LPA. Evlo years experience?" },
+      { w: "c", t: "{exp} year voice process. Aana type panna kashtam, phone la pesalama?", i: "availability" },
+      { w: "ai", t: "Kandippa! Namma recruiter ungalai call pannuvanga 📞 Endha time convenient?" },
+      { w: "c", t: "Saayangalam 6 manikku mela", i: "availability" },
+      { w: "ow", t: "Vanakkam {first}, HR Manager here. Naan 6:30 ku call panren. Indha chat la bot ah pause pannirukken.", g: 26 },
+      { w: "sys", t: "Automation paused for this conversation by HR Manager" },
+      { w: "c", t: "Sari, nandri" },
+    ],
+  },
+  N13: {
+    tag: "offer_sent",
+    turns: [
+      { w: "c", t: "Hi, joining letter ഇതുവരെ കിട്ടിയില്ല. Monday join ചെയ്യണം", i: "job_enquiry", esc: "missing_facts", miss: ["joining letter dispatch status"] },
+      { w: "ai", t: "ഹായ് {first}! Joining letter status ഞാൻ HR team-നോട് ചോദിച്ച് അറിയിക്കാം 🙏" },
+      { w: "sys", t: "Escalated to HR team · missing facts" },
+      { w: "st", t: "Hi {first}, Knowvya-യിൽ നിന്നാണ്. Client HR ഇന്ന് വൈകുന്നേരം joining letter email ചെയ്യും. Spam folder-ഉം നോക്കണേ.", g: 35 },
+      { w: "c", t: "ശരി, നന്ദി 🙏" },
+      { w: "st", t: "Joining letter അയച്ചു എന്ന് client confirm ചെയ്തു ✅", s: true },
+      { w: "c", t: "കിട്ടി! Thank you" },
+      { w: "sys", t: "Escalation resolved by Employee · returned to AI", resolved: true },
+      { w: "c", t: "Monday എത്ര മണിക്കാണ് report ചെയ്യേണ്ടത്?", s: true, i: "availability" },
+      { w: "ai", t: "Monday രാവിലെ 9:30-ന് client office reception-ൽ report ചെയ്യണം. ID proof-ഉം 2 photos-ഉം കൊണ്ടുവരണേ 😊 All the best {first}!" },
+    ],
+  },
+  N14: {
+    tag: "new_enquiry",
+    turns: [
+      { w: "c", t: "Hi, saw your walk-in drive post. Is it happening this Saturday?", i: "business_info" },
+      { w: "ai", t: "Hi {first}! 😊 Yes, the walk-in drive is this Saturday, 10 AM – 4 PM at our Peelamedu office, Coimbatore. Roles: Inside Sales and Customer Support." },
+      { w: "c", t: "I'm a fresher, BA English. Can I come?", i: "experience_share" },
+      { w: "ai", t: "Absolutely, freshers are welcome 🙌 Bring 2 copies of your CV and an ID proof. Want me to pre-register you so you skip the queue?" },
+      { w: "c", t: "Yes please", i: "job_enquiry" },
+      { w: "ai", t: "Done ✅ You're pre-registered for Saturday. Your token number will be shared here on Friday evening." },
+      { w: "c", t: "Thanks a lot", i: "greeting" },
+      { w: "ai", t: "See you on Saturday, {first}! 👋" },
+    ],
+  },
 };
 
 interface ConvPlan {
@@ -583,7 +823,7 @@ const PLANS: ConvPlan[] = [
   { cust: 16, script: "B2", state: "escalated", lastH: 2.5, spanD: 26, escAssign: null, unread: true, summary: "Complaint: no update 2 weeks after client interview. Rejected by client, not yet informed." },
   { cust: 17, script: "B3", state: "escalated", lastH: 6, spanD: 15, escAssign: "emp", unread: true, summary: "Asking for client interview result (attended Monday). Needs recruiter confirmation." },
   { cust: 18, script: "B4", state: "escalated", lastH: 1, spanD: 0.05, escAssign: null, unread: true, summary: "Reports a fake 'Knowvya' caller who took ₹2,000 for an offer letter. Possible fraud, urgent." },
-  { cust: 19, script: "B5", state: "escalated", lastH: 26, spanD: 1.05, escAssign: "emp", unread: true, summary: "4 yrs Tally/GST, wants Accounts Executive in Kochi (not in current openings). Immediate joiner." },
+  { cust: 19, script: "B5", state: "escalated", lastH: 4.5, spanD: 1.05, escAssign: "emp", unread: true, summary: "4 yrs Tally/GST, wants Accounts Executive in Kochi (not in current openings). Immediate joiner." },
   { cust: 20, script: "B6", state: "escalated", lastH: 23.2, spanD: 7, escAssign: null, unread: true, summary: "Fresher missed interview slot, requests reschedule to Friday/Saturday." },
   { cust: 21, script: "C1", state: "ai_active", lastH: 84, spanD: 1.5, human: "hr" },
   { cust: 22, script: "C2", state: "ai_active", lastH: 29, spanD: 1.3, human: "emp" },
@@ -593,10 +833,43 @@ const PLANS: ConvPlan[] = [
   { cust: 26, script: "O2", state: "owner_handling", lastH: 4, spanD: 0, human: "lead" },
   { cust: 27, script: "O3", state: "owner_handling", lastH: 8, spanD: 24, human: "admin", summary: "Selected for Inside Sales; joining moved to 12 Jan at candidate's request." },
   { cust: 28, script: "P1", state: "paused", lastH: 48, spanD: 4, human: "admin" },
+  // Second batch (conversations 29-60)
+  { cust: 41, script: "N1", state: "ai_active", lastH: 0.4, spanD: 1, unread: true, summary: "3 yrs Python (Django/FastAPI, Postgres, Celery), Kochi. Notice 45 days, current 6 LPA. Tech screen after 6 PM." },
+  { cust: 42, script: "N2", state: "ai_active", lastH: 26, spanD: 2, summary: "4 yrs DevOps, CKA certified, expects 13 LPA. Technical round booked Fri 11 AM." },
+  { cust: 43, script: "N3", state: "ai_active", lastH: 15, spanD: 1 },
+  { cust: 44, script: "N4", state: "ai_active", lastH: 17, spanD: 4, summary: "4 yrs Java/Spring Boot, Chennai, current 7 LPA. Shortlisted by client; tech round slot pending." },
+  { cust: 45, script: "N5", state: "ai_active", lastH: 12, spanD: 2 },
+  { cust: 46, script: "N6", state: "ai_active", lastH: 13, spanD: 0.2 },
+  { cust: 47, script: "N7", state: "ai_active", lastH: 27, spanD: 3, unread: true },
+  { cust: 48, script: "N8", state: "ai_active", lastH: 20, spanD: 1 },
+  { cust: 49, script: "N9", state: "escalated", lastH: 1.8, spanD: 1, escAssign: "lead", unread: true, summary: "Shortlisted Node.js dev with 90 days notice. Wants buyout + joining bonus; competing offer deadline Friday." },
+  { cust: 50, script: "N10", state: "escalated", lastH: 3.4, spanD: 0, escAssign: null, unread: true, summary: "3 yrs field sales, wants Gulf/Dubai placement and asked about visa fees. Not a current offering." },
+  { cust: 51, script: "B3", state: "escalated", lastH: 22.4, spanD: 5, escAssign: "hr", unread: true, summary: "Attended client interview Monday, asking for the result. Window closes soon." },
+  { cust: 52, script: "B6", state: "escalated", lastH: 8, spanD: 3, escAssign: "emp", unread: true, summary: "Fresher missed interview slot, wants Friday/Saturday reschedule." },
+  { cust: 53, script: "N11", state: "owner_handling", lastH: 19, spanD: 1, human: "hr", summary: "Offer negotiated from 8.5 to 9 LPA fixed; candidate accepted. Awaiting resignation acceptance." },
+  { cust: 54, script: "N12", state: "paused", lastH: 30, spanD: 0.2, human: "hr" },
+  { cust: 55, script: "N13", state: "ai_active", lastH: 40, spanD: 2, human: "emp", summary: "Placed in Customer Support. Joining letter resent by client; reporting Monday 9:30 AM." },
+  { cust: 56, script: "N14", state: "ai_active", lastH: 0.15, spanD: 0, unread: true },
+  { cust: 57, script: "N1", state: "ai_active", lastH: 50, spanD: 3 },
+  { cust: 58, script: "N2", state: "ai_active", lastH: 34, spanD: 2 },
+  { cust: 59, script: "A5", state: "ai_active", lastH: 45, spanD: 3 },
+  { cust: 60, script: "A3", state: "ai_active", lastH: 16, spanD: 1 },
+  { cust: 61, script: "A1", state: "ai_active", lastH: 60, spanD: 5 },
+  { cust: 62, script: "A4", state: "ai_active", lastH: 66, spanD: 0.4 },
+  { cust: 63, script: "N7", state: "ai_active", lastH: 70, spanD: 4 },
+  { cust: 64, script: "N4", state: "ai_active", lastH: 21, spanD: 6 },
+  { cust: 65, script: "N5", state: "ai_active", lastH: 18, spanD: 3 },
+  { cust: 66, script: "N3", state: "ai_active", lastH: 28, spanD: 2 },
+  { cust: 67, script: "C2", state: "ai_active", lastH: 55, spanD: 1, human: "lead" },
+  { cust: 68, script: "N8", state: "ai_active", lastH: 75, spanD: 2 },
+  { cust: 69, script: "O1", state: "owner_handling", lastH: 22.2, spanD: 2, human: "hr", summary: "3 yrs non-IT bulk hiring. HR Manager call scheduled; window closing soon." },
+  { cust: 70, script: "A6", state: "ai_active", lastH: 100, spanD: 4 },
+  { cust: 71, script: "A9", state: "ai_active", lastH: 120, spanD: 3 },
+  { cust: 72, script: "A7", state: "ai_active", lastH: 240, spanD: 3 },
 ];
 
 // Outbound messages that should show as failed: "conv#:turn#"
-const FAILED_TURNS = new Set(["11:5", "14:7"]);
+const FAILED_TURNS = new Set(["11:5", "14:7", "49:3", "58:7"]);
 
 const FACTS: Record<Intent, string[]> = {
   job_enquiry: ["job_openings", "locations"],
@@ -620,13 +893,27 @@ async function main() {
     .select({ id: users.id, name: users.name, email: users.email, role: users.role })
     .from(users)
     .where(eq(users.businessId, BUSINESS_ID));
-  const byRole = (role: string) => userRows.find((u) => u.role === role);
-  const admin = byRole("super_admin");
-  const hr = byRole("hr_manager");
-  const lead = byRole("team_lead");
-  const emp = byRole("employee");
+  // Resolve the four demo logins by EMAIL (the seed also creates many extra employees/leads, so role lookups are ambiguous).
+  const byEmail = (email: string) => userRows.find((u) => u.email.toLowerCase() === email);
+  const admin = byEmail("admin@knowvya.com");
+  const hr = byEmail("hr@knowvya.com");
+  const lead = byEmail("lead@knowvya.com");
+  const emp = byEmail("emp@knowvya.com");
   if (!admin || !hr || !lead || !emp) {
-    throw new Error("Expected super_admin, hr_manager, team_lead and employee users for knowvya-business-01");
+    throw new Error("Expected admin@, hr@, lead@ and emp@knowvya.com users for knowvya-business-01");
+  }
+  // Give the four logins realistic display names (only replaces the generic placeholders; email/password/role untouched).
+  const LOGIN_NAMES: [{ id: string; name: string }, string[], string][] = [
+    [admin, ["Admin"], "Rajesh Menon"],
+    [hr, ["HR Manager"], "Priya Nair"],
+    [lead, ["Team Lead"], "Suresh Kumar"],
+    [emp, ["Employee"], "Anjali Das"],
+  ];
+  for (const [u, generic, realName] of LOGIN_NAMES) {
+    if (generic.includes(u.name)) {
+      await db.update(users).set({ name: realName }).where(eq(users.id, u.id));
+      u.name = realName;
+    }
   }
   const U: Record<UserKey, { id: string; name: string; role: string }> = { admin, hr, lead, emp };
   const actorType = (k: UserKey) => (k === "admin" || k === "hr" ? "admin" : "staff");
@@ -1016,6 +1303,8 @@ async function main() {
   const todayClamp = (desired: number, fraction: number) =>
     desired < ELAPSED_TODAY_MIN - 10 ? istAt(TODAY, desired) : istAt(TODAY, Math.max(1, Math.floor(ELAPSED_TODAY_MIN * fraction)));
 
+  // Past working days (Mon-Sat), newest first: emp gets a fixed demo-friendly mix (2 late, 1 leave, rest present).
+  const pastWorkDays = Array.from({ length: 29 }, (_, i) => i + 1).filter((dd) => istDow(istDate(ago(dd * DAY))) !== 0);
   for (let d = 29; d >= 0; d--) {
     const dateStr = istDate(ago(d * DAY));
     if (d > 0 && istDow(dateStr) === 0) continue; // Sunday off
@@ -1027,8 +1316,7 @@ async function main() {
       const breakMin = pick([30, 35, 40, 45]);
       if (d === 0) {
         if (key === "emp") {
-          status = "absent";
-          notes = "Sick leave (informed team lead)";
+          continue; // leave today open so the live check-in demo works
         } else if (key === "lead") {
           inAt = todayClamp(8 * 60 + 55, 0.2);
           outAt = todayClamp(Math.min(18 * 60 + 10, ELAPSED_TODAY_MIN - 25), 0.85);
@@ -1041,6 +1329,11 @@ async function main() {
       } else {
         const r = rand();
         status = r < 0.8 ? "present" : r < 0.9 ? "late" : r < 0.95 ? "half_day" : "absent";
+        // emp: deterministic, demo-friendly history (mostly present, two late, one leave day)
+        if (key === "emp") {
+          const wi = pastWorkDays.indexOf(d);
+          status = wi === 2 || wi === 8 ? "late" : wi === 5 ? "absent" : "present";
+        }
         if (status === "absent") notes = pick(["Personal leave", "Sick leave", "Family function"]);
         else {
           const inMin = status === "late" ? intBetween(9 * 60 + 50, 10 * 60 + 35) : intBetween(9 * 60 + 5, 9 * 60 + 40);
@@ -1248,7 +1541,9 @@ async function main() {
 
     const offset = at(dayOffsets, i % dayOffsets.length);
     const dateStr = istDate(plus(NOW, offset * DAY));
-    const assigneeId = i % 12 === 0 ? null : at(team.memberIds, i % team.memberIds.length);
+    // emp@knowvya.com gets a dedicated, hand-picked task set below, so keep emp out of the generic rotation.
+    const assignPool = team.memberIds.filter((uid) => uid !== emp.id);
+    const assigneeId = i % 12 === 0 ? null : at(assignPool, i % assignPool.length);
     const leadNum = tt.lead ? at(tt.lead, i % tt.lead.length) : null;
     const leadName = leadNum ? at(CANDIDATES, leadNum - 1).name : null;
 
@@ -1309,6 +1604,55 @@ async function main() {
         });
       }
     }
+  }
+  // Dedicated demo-ready board for emp@knowvya.com (Recruitment team, created by the team lead).
+  const EMP_TASKS: { title: string; desc: string; col: (typeof COL_KEYS)[number]; due: number; time: number; priority: "low" | "medium" | "high" | "urgent"; label: string }[] = [
+    { title: "Call 10 shortlisted candidates", desc: "Confirm availability for client rounds this week.", col: "in_progress", due: 0, time: 18 * 60, priority: "high", label: "screening" },
+    { title: "Screen new Inside Sales applicants", desc: "15-minute phone screen: communication, languages, shift fit.", col: "todo", due: 0, time: 23 * 60, priority: "urgent", label: "fresher-drive" },
+    { title: "Send interview reminders for tomorrow", desc: "WhatsApp reminder to all candidates with interviews tomorrow.", col: "todo", due: -1, time: 17 * 60, priority: "high", label: "interview" },
+    { title: "Update candidate sheet", desc: "Sync stages, CTC and notice period for all active candidates.", col: "in_review", due: 1, time: 16 * 60, priority: "medium", label: "follow-up" },
+    { title: "Follow up on pending resumes", desc: "Nudge candidates who enquired but haven't shared a CV yet.", col: "in_progress", due: 1, time: 13 * 60, priority: "medium", label: "follow-up" },
+    { title: "Collect joining documents", desc: "Offer letter acceptance, ID proof, relieving letter.", col: "todo", due: 2, time: 18 * 60, priority: "medium", label: "offer" },
+    { title: "Confirm interview slot", desc: "Call candidate and confirm the client interview time.", col: "done", due: -1, time: 16 * 60, priority: "high", label: "interview" },
+    { title: "Reference check", desc: "Call previous manager for reference.", col: "done", due: -3, time: 13 * 60, priority: "low", label: "tech-hiring" },
+  ];
+  for (const [n, et] of EMP_TASKS.entries()) {
+    const colId = recTeam.colByKey[et.col]!;
+    const pos = generateKeyBetween(lastPosByCol.get(colId) ?? null, null);
+    lastPosByCol.set(colId, pos);
+    const dateStr = istDate(plus(NOW, et.due * DAY));
+    const dueAt = istAt(dateStr, et.time);
+    const isDone = et.col === "done";
+    const isOverdue = !isDone && dueAt < NOW;
+    const status: "pending" | "in_progress" | "completed" | "overdue" = isDone
+      ? "completed"
+      : isOverdue ? "overdue" : et.col === "in_progress" || et.col === "in_review" ? "in_progress" : "pending";
+    const createdAt = ago((2 + n) * DAY);
+    taskRows.push({
+      id: `${P}task-emp-${String(n + 1).padStart(2, "0")}`,
+      businessId: B,
+      boardId: recTeam.boardId,
+      columnId: colId,
+      position: pos,
+      teamId: recTeam.id,
+      title: et.title,
+      description: et.desc,
+      assignedToUserId: emp.id,
+      assignedByUserId: lead.id,
+      reporterId: lead.id,
+      leadId: null,
+      priority: et.priority,
+      labels: [et.label],
+      taskDate: dateStr,
+      dueAt,
+      estimateMinutes: [30, 45, 60, 20][n % 4]!,
+      status,
+      isOverdue,
+      completedAt: isDone ? plus(dueAt, -between(30, 120) * MIN) : null,
+      remarks: isDone ? "Completed and verified" : isOverdue ? "Carried over: candidate not reachable" : null,
+      createdAt,
+      updatedAt: createdAt,
+    });
   }
   await insertChunked(taskRows, (chunk) => db.insert(dailyTasks).values(chunk));
   if (checklistRows.length > 0) await insertChunked(checklistRows, (chunk) => db.insert(taskChecklistItems).values(chunk));
@@ -1464,8 +1808,9 @@ async function main() {
 
   const broadcastRows: BroadcastInsert[] = [];
   const recipientRows: RecipientInsert[] = [];
+  // Audiences use the first 40 candidates only, so broadcast/recipient counts stay stable as the candidate list grows.
   const waBySegment = (stage: LeadStage) =>
-    custRows.filter((c) => c.channelId === wa!.id && c.leadStage === stage && !c.optedOut);
+    custRows.slice(0, 40).filter((c) => c.channelId === wa!.id && c.leadStage === stage && !c.optedOut);
   const BROADCASTS: { name: string; tplName: string; job: string; segment: LeadStage; status: "sent" | "scheduled" | "draft"; daysAgo: number; by: UserKey }[] = [
     { name: "Screening call confirmation – new applicants", tplName: "Screening Confirmation", job: "Inside Sales Executive", segment: "new", status: "sent", daysAgo: 12, by: "hr" },
     { name: "React openings – interview invite", tplName: "Interview Invitation", job: "Full Stack Developer", segment: "shortlisted", status: "sent", daysAgo: 6, by: "hr" },

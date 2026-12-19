@@ -53,6 +53,8 @@ export interface ConversationFilters {
   search?: string | undefined;
   /** Only conversations with unread customer messages. */
   unread?: boolean | undefined;
+  /** Only conversations for candidates assigned to current user. */
+  mine?: boolean | undefined;
 }
 
 /**
@@ -68,6 +70,7 @@ export function useInfiniteConversations(filters: ConversationFilters) {
   const search = filters.search?.trim().slice(0, 100);
   if (search) params.search = search;
   if (filters.unread) params.unread = "true";
+  if (filters.mine) params.mine = "true";
   return useInfiniteQuery({
     queryKey: [...queryKeys.conversations.lists(), "infinite", params],
     queryFn: ({ pageParam, signal }) => listConversations({ ...params, page: pageParam, limit: CONVERSATIONS_PAGE_SIZE }, signal),

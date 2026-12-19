@@ -18,7 +18,12 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { isApiError } from "../api/client.ts";
+import { openOrDownloadCustomerResume } from "../api/customers.ts";
 import { updateConversationTag } from "../api/conversations.ts";
+import { CandidateInterviewsSection } from "../components/customers/CandidateInterviewsSection.tsx";
+import { CandidateResumeSection } from "../components/customers/CandidateResumeSection.tsx";
+import { LEAD_STAGE_META, LeadStageSelect } from "../components/shared/LeadStageBadge.tsx";
+import { useUsers } from "../hooks/useUsers.ts";
 import { ChatView } from "../components/inbox/ChatView.tsx";
 import { ConvStateChip } from "../components/inbox/ConvStateChip.tsx";
 import { WindowCountdown } from "../components/inbox/WindowCountdown.tsx";
@@ -40,7 +45,8 @@ import {
   type ConversationFilters,
 } from "../hooks/useConversations.ts";
 import { useCustomer, useUpdateCustomer } from "../hooks/useCustomers.ts";
-import { LEAD_STAGES, type LeadStage } from "../types/index.ts";
+import { useAuth } from "../hooks/useAuth.ts";
+import { SignInTodayCard } from "../components/presence/SignInTodayCard.tsx";
 import { useDebounced } from "../hooks/useDebounced.ts";
 import { cn } from "../lib/cn.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
@@ -52,14 +58,16 @@ import {
   type ConvTag,
   type ConversationDetail,
   type ConversationListItem,
+  type LeadStage,
   type UpdateCustomerRequest,
 } from "../types/index.ts";
 
 type ChannelFilter = "all" | "whatsapp" | "instagram";
-type FilterState = "all" | "unread" | "follow_up" | "lead" | "customer" | "ai_active" | "escalated" | "owner_handling" | "paused";
+type FilterState = "all" | "mine" | "unread" | "follow_up" | "lead" | "customer" | "ai_active" | "escalated" | "owner_handling" | "paused";
 
 const FILTERS: Array<{ key: FilterState; label: string; danger?: boolean }> = [
   { key: "all", label: "All" },
+  { key: "mine", label: "My candidates" },
   { key: "follow_up", label: "Follow-up" },
   { key: "lead", label: "Leads" },
   { key: "customer", label: "Placed" },
@@ -353,10 +361,12 @@ function CustomerInsights({
   customerId: string;
   fallbackNotes: string | null;
 }) {
+  const { user: currentUser } = useAuth();
+  const canAssignRecruiter = currentUser?.role === "super_admin" || currentUser?.role === "hr_manager";
+  const usersQuery = useUsers({ enabled: canAssignRecruiter });
   const customerQuery = useCustomer(customerId);
   const update = useUpdateCustomer();
   const c = customerQuery.data;
-  const [resumeDraft, setResumeDraft] = useState<string | null>(null);
 
   const save = (body: UpdateCustomerRequest, success?: string) => {
     if (!c) return;
@@ -447,22 +457,51 @@ function CustomerInsights({
         <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted">
           Pipeline Stage
         </label>
-        <select
+        <LeadStageSelect
           value={currentStage}
           disabled={update.isPending}
-          onChange={(e) => save({ leadStage: e.target.value as LeadStage }, `Stage updated to ${humanize(e.target.value)}`)}
-          className="w-full rounded-lg border border-border bg-surface-muted/50 px-2.5 py-1.5 text-12 font-semibold text-text"
-        >
-          {LEAD_STAGES.map((stage) => (
-            <option key={stage} value={stage}>
-              {humanize(stage)}
-            </option>
-          ))}
-        </select>
+          onChange={(nextStage) =>
+            save({ leadStage: nextStage }, `Stage updated to ${LEAD_STAGE_META[nextStage].label}`)
+          }
+        />
+      </div>
+
+      {/* Assigned Recruiter */}
+      <div className="space-y-1">
+        <label className="block text-11 font-semibold uppercase tracking-wider text-text-muted">
+          Assigned Recruiter
+        </label>
+        {canAssignRecruiter ? (
+          <select
+            value={c.assignedToUserId ?? ""}
+            disabled={update.isPending}
+            onChange={(e) =>
+              save(
+                { assignedToUserId: e.target.value || null },
+                e.target.value ? "Recruiter assigned" : "Recruiter unassigned",
+              )
+            }
+            className="w-full rounded-lg border border-border bg-surface-muted/50 px-2.5 py-1.5 text-12 font-semibold text-text"
+          >
+            <option value="">Unassigned</option>
+            {(usersQuery.data ?? [])
+              .filter((u) => u.active)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({humanize(u.role)})
+                </option>
+              ))}
+          </select>
+        ) : (
+          <p className="rounded-lg border border-border bg-surface-muted/50 px-2.5 py-1.5 text-12 font-medium text-text">
+            {c.assignedTo?.name ?? "Unassigned"}
+          </p>
+        )}
       </div>
 
       <dl className="divide-y divide-border/60">
         <DetailRow label="City">{c.city ?? "Unknown"}</DetailRow>
+        <DetailRow label="Role applied">{c.roleApplied ?? c.jobPreferences?.roles?.[0] ?? "—"}</DetailRow>
         <DetailRow label="Experience">
           {c.experienceYears != null ? `${c.experienceYears} yrs` : "—"}
           {c.experienceLevel ? ` (${c.experienceLevel})` : ""}
@@ -489,51 +528,15 @@ function CustomerInsights({
         </div>
       )}
 
-      {/* Resume URL */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Resume / CV</p>
-          <button
-            type="button"
-            onClick={() => setResumeDraft(resumeDraft !== null ? null : (c.resumeUrl ?? ""))}
-            className="text-11 font-semibold text-primary-text hover:underline cursor-pointer"
-          >
-            {resumeDraft !== null ? "Cancel" : c.resumeUrl ? "Edit link" : "Add link"}
-          </button>
-        </div>
-        {resumeDraft !== null ? (
-          <div className="flex gap-1.5">
-            <input
-              type="url"
-              value={resumeDraft}
-              onChange={(e) => setResumeDraft(e.target.value)}
-              placeholder="https://..."
-              className="flex-1 rounded-lg border border-border bg-surface px-2 py-1 text-11 text-text"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                save({ resumeUrl: resumeDraft.trim() || null }, "Resume link updated");
-                setResumeDraft(null);
-              }}
-              className="rounded-lg bg-primary px-2.5 py-1 text-11 font-semibold text-primary-foreground cursor-pointer"
-            >
-              Save
-            </button>
-          </div>
-        ) : c.resumeUrl ? (
-          <a
-            href={c.resumeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-12 font-medium text-primary-text hover:underline break-all"
-          >
-            Open Resume / CV
-          </a>
-        ) : (
-          <p className="text-11 text-text-muted">No resume uploaded yet.</p>
-        )}
-      </div>
+      {/* Resume Upload / View / Download */}
+      <CandidateResumeSection customer={c} canUpload />
+
+      {/* Candidate Interviews */}
+      <CandidateInterviewsSection
+        customerId={c.id}
+        candidateName={customerLabel(c)}
+        roleApplied={c.roleApplied ?? c.jobPreferences?.roles?.[0] ?? null}
+      />
 
       <CustomerNotesField
         label="Notes"
@@ -551,7 +554,9 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
   const name = customerLabel(customer);
   const qc = useQueryClient();
   // ConversationDetail has no contactType; the customer record does (and updates after the mutation).
-  const customerQuery = useCustomer(customer.id);
+  // Employees can't call the admin-only /customers endpoints: skip the fetch and render read-only data.
+  const isEmployee = useAuth().role === "employee";
+  const customerQuery = useCustomer(isEmployee ? null : customer.id);
   const updateCustomerMutation = useUpdateCustomer();
   const contactType = customerQuery.data?.contactType ?? conversation.contactType ?? "lead";
   const [confirmContactType, setConfirmContactType] = useState<"customer" | "lead" | null>(null);
@@ -570,7 +575,7 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
         aria-label="Customer profile"
       >
         <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <h3 className="font-outfit text-15 font-bold text-text">Customer Profile</h3>
+          <h3 className="font-outfit text-15 font-bold text-text">{isEmployee ? "Candidate Profile" : "Customer Profile"}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -657,16 +662,37 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
           )}
           {customer.resumeUrl && (
             <DetailRow label="Resume">
-              <a
-                href={customer.resumeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-11 font-semibold text-primary hover:underline"
-              >
-                View CV / PDF
-              </a>
+              <div className="flex items-center gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openOrDownloadCustomerResume(customer.id, "view", customer.resumeFileName).catch((err) =>
+                      toast.error("Couldn't open resume", {
+                        description: err instanceof Error ? err.message : "Access denied",
+                      }),
+                    )
+                  }
+                  className="text-11 font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  View
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openOrDownloadCustomerResume(customer.id, "download", customer.resumeFileName).catch((err) =>
+                      toast.error("Couldn't download resume", {
+                        description: err instanceof Error ? err.message : "Access denied",
+                      }),
+                    )
+                  }
+                  className="text-11 font-semibold text-text-muted hover:text-text hover:underline cursor-pointer"
+                >
+                  Download
+                </button>
+              </div>
             </DetailRow>
           )}
+          {!isEmployee && (
           <DetailRow label="Contact Type">
             <div className="flex items-center gap-2">
               <span
@@ -701,14 +727,23 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
               )}
             </div>
           </DetailRow>
+          )}
         </dl>
 
-        <CustomerInsights
-          key={conversation.customerId}
-          conversationId={conversation.id}
-          customerId={conversation.customerId}
-          fallbackNotes={customer.notes}
-        />
+        {isEmployee ? (
+          customer.notes ? (
+            <p className="whitespace-pre-wrap rounded-lg border border-border bg-surface-muted p-2 text-12 text-text">
+              {customer.notes}
+            </p>
+          ) : null
+        ) : (
+          <CustomerInsights
+            key={conversation.customerId}
+            conversationId={conversation.id}
+            customerId={conversation.customerId}
+            fallbackNotes={customer.notes}
+          />
+        )}
       </aside>
       <ConfirmDialog
         isOpen={confirmContactType !== null}
@@ -745,6 +780,7 @@ function CustomerPanel({ conversation, onClose }: { conversation: ConversationDe
 
 export default function Inbox() {
   usePageTitle("Inbox");
+  const isEmployee = useAuth().role === "employee";
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("c");
   const channel = pickChannel(searchParams.get("channel"));
@@ -791,8 +827,12 @@ export default function Inbox() {
     channel,
     search: search || undefined,
     unread: filterState === "unread" || undefined,
+    mine: filterState === "mine" || undefined,
     type: isTypeFilter ? filterState : undefined,
-    state: filterState === "all" || filterState === "unread" || isTypeFilter ? undefined : filterState,
+    state:
+      filterState === "all" || filterState === "unread" || filterState === "mine" || isTypeFilter
+        ? undefined
+        : filterState,
   };
   const query = useInfiniteConversations(filters);
   const markRead = useMarkRead();
@@ -851,14 +891,14 @@ export default function Inbox() {
   markReadRef.current = markRead.mutate;
   const pendingRead = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedId || !selectedItem?.unread || pendingRead.current === selectedId) return;
+    if (isEmployee || !selectedId || !selectedItem?.unread || pendingRead.current === selectedId) return;
     pendingRead.current = selectedId;
     markReadRef.current(selectedId, {
       onSettled: () => {
         pendingRead.current = null;
       },
     });
-  }, [selectedId, selectedItem?.unread, selectedItem?.lastCustomerMessageAt]);
+  }, [isEmployee, selectedId, selectedItem?.unread, selectedItem?.lastCustomerMessageAt]);
 
   // Clear the panel's data when the selection changes.
   useEffect(() => {
@@ -922,7 +962,10 @@ export default function Inbox() {
   const filtersActive = filterState !== "all" || Boolean(search) || Boolean(channel);
 
   return (
-    <div className="relative flex h-full w-full overflow-hidden bg-bg">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-bg">
+      {/* Employee landing: today's sign-in time, attendance chip and recent logins */}
+      {isEmployee && <SignInTodayCard className="shrink-0" />}
+    <div className="relative flex min-h-0 w-full flex-1 overflow-hidden bg-bg">
       {/* ─── Pane 1: Conversation List (Responsive width) ─────────────────────────── */}
       <div
         className={cn(
@@ -969,7 +1012,7 @@ export default function Inbox() {
             role="group"
             aria-label="Filter conversations"
           >
-            {FILTERS.map((f) => {
+            {FILTERS.filter((f) => !(isEmployee && (f.key === "ai_active" || f.key === "owner_handling" || f.key === "paused"))).map((f) => {
               const active = filterState === f.key;
               return (
                 <button
@@ -1182,6 +1225,7 @@ export default function Inbox() {
           </div>
         )}
       </Modal>
+    </div>
     </div>
   );
 }

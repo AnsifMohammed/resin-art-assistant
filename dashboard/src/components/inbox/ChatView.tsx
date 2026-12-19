@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, AlertTriangle, Calendar, CheckCircle2, PauseCircle, PlayCircle, RefreshCw, ShoppingBag, Sparkles, Tag } from "lucide-react";
-import { useUpdateCustomer } from "../../hooks/useCustomers.ts";
+import { InterviewFormModal } from "../customers/CandidateInterviewsSection.tsx";
 
 const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
 import { escalationReasonLabel } from "../../lib/escalationReasons.ts";
@@ -211,56 +211,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
     });
 
   const name = customerLabel(conversation.customer);
-
-  const updateCustomer = useUpdateCustomer();
   const [interviewOpen, setInterviewOpen] = useState(false);
-  const [interviewDate, setInterviewDate] = useState(() => new Date(Date.now() + 86400_000).toISOString().slice(0, 10));
-  const [interviewTime, setInterviewTime] = useState("11:00");
-  const [interviewMode, setInterviewMode] = useState<"Google Meet" | "Phone Screen" | "In-Office">("Google Meet");
-  const [interviewLink, setInterviewLink] = useState("");
-  const [interviewSending, setInterviewSending] = useState(false);
-
-  const handleScheduleInterview = async (sendInvite: boolean) => {
-    if (!interviewDate || !interviewTime) {
-      toast({ variant: "error", title: "Select interview date and time" });
-      return;
-    }
-    setInterviewSending(true);
-    const scheduleLine = `Interview scheduled: ${interviewDate} at ${interviewTime} (${interviewMode})${interviewLink.trim() ? ` — ${interviewLink.trim()}` : ""}`;
-    try {
-      await updateCustomer.mutateAsync({
-        id: conversation.customerId,
-        body: {
-          leadStage: "interview",
-          notes: scheduleLine,
-        },
-      });
-      if (sendInvite && !windowClosed) {
-        const inviteText =
-          `Hi ${name}! 🎉 Your interview with Knowvya is scheduled:\n` +
-          `📅 Date: ${interviewDate}\n` +
-          `⏰ Time: ${interviewTime} IST\n` +
-          `📍 Mode: ${interviewMode}` +
-          (interviewLink.trim() ? `\n🔗 Link/Details: ${interviewLink.trim()}` : "") +
-          `\n\nPlease reply to confirm your availability.`;
-        await handleSend({ text: inviteText });
-      }
-      toast({
-        variant: "success",
-        title: sendInvite ? "Interview scheduled & invitation sent" : "Interview scheduled",
-        description: scheduleLine,
-      });
-      setInterviewOpen(false);
-    } catch (err) {
-      toast({
-        variant: "error",
-        title: "Couldn't schedule interview",
-        description: err instanceof Error ? err.message : "Something went wrong",
-      });
-    } finally {
-      setInterviewSending(false);
-    }
-  };
 
   const handleCreateOrder = useCallback(() => {
     const params = new URLSearchParams({
@@ -430,7 +381,7 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
                 <span className="hidden lg:inline">Create Order</span>
               </button>
             )}
-            {!ECOMMERCE_ENABLED && (
+            {!ECOMMERCE_ENABLED && isAdmin && (
               <button
                 type="button"
                 onClick={() => setInterviewOpen(true)}
@@ -533,80 +484,15 @@ export function ChatView({ conversation, onBack, backOnlyOnMobile = false, onRes
         confirmLabel="Confirm & hand to AI"
       />
 
-      <Modal
-        open={interviewOpen}
-        onClose={() => setInterviewOpen(false)}
-        title={`Schedule Interview — ${name}`}
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-12 font-semibold text-text-muted mb-1">Date</label>
-              <input
-                type="date"
-                value={interviewDate}
-                onChange={(e) => setInterviewDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-13 text-text"
-              />
-            </div>
-            <div>
-              <label className="block text-12 font-semibold text-text-muted mb-1">Time (IST)</label>
-              <input
-                type="time"
-                value={interviewTime}
-                onChange={(e) => setInterviewTime(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-13 text-text"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-12 font-semibold text-text-muted mb-1">Interview Mode</label>
-            <select
-              value={interviewMode}
-              onChange={(e) =>
-                setInterviewMode(e.target.value as "Google Meet" | "Phone Screen" | "In-Office")
-              }
-              className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-13 text-text"
-            >
-              <option value="Google Meet">Google Meet</option>
-              <option value="Phone Screen">Phone Screen</option>
-              <option value="In-Office">In-Office</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-12 font-semibold text-text-muted mb-1">
-              Meeting Link / Location Notes
-            </label>
-            <input
-              type="text"
-              value={interviewLink}
-              onChange={(e) => setInterviewLink(e.target.value)}
-              placeholder="e.g. https://meet.google.com/... or Coimbatore office"
-              className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-13 text-text"
-            />
-          </div>
-          <div className="flex flex-wrap justify-end gap-2 pt-2">
-            <button
-              type="button"
-              disabled={interviewSending}
-              onClick={() => void handleScheduleInterview(false)}
-              className="px-3.5 py-2 rounded-xl border border-border bg-surface-muted text-12 font-semibold text-text hover:bg-border/40 cursor-pointer disabled:opacity-50"
-            >
-              Save Schedule Only
-            </button>
-            {!windowClosed && (
-              <button
-                type="button"
-                disabled={interviewSending}
-                onClick={() => void handleScheduleInterview(true)}
-                className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-12 font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
-              >
-                {interviewSending ? "Scheduling…" : "Save & Send Invitation"}
-              </button>
-            )}
-          </div>
-        </div>
-      </Modal>
+      {interviewOpen && (
+        <InterviewFormModal
+          open={interviewOpen}
+          onClose={() => setInterviewOpen(false)}
+          customerId={conversation.customerId}
+          candidateName={name}
+          defaultRole={conversation.customer.roleApplied ?? conversation.customer.jobPreferences?.roles?.[0] ?? null}
+        />
+      )}
 
       <Modal
         open={summaryOpen}

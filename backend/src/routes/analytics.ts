@@ -18,6 +18,7 @@ import { AppError } from "../lib/errors.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { computeBusinessDigest, runPeriodicDigest } from "../queue/jobs/periodicDigest.ts";
+import { computeWorkforceLive } from "../lib/workforceLive.ts";
 
 const analyticsQuerySchema = z.object({
   from: z.string().optional(),
@@ -425,6 +426,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         absent: Math.max(0, wfTotalActive - wfCheckedIn - wfCheckedOut),
       };
 
+      const workforceLive = await computeWorkforceLive({ businessId, now, from: fromDate, to: toDate });
+
       const tasksTotal = num(taskRows[0]?.total);
       const tasksCompleted = num(taskRows[0]?.completed);
       const taskSummary = {
@@ -504,6 +507,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         messagesDaily,
         leadPipeline,
         workforce,
+        workforceLive,
         taskSummary,
         leads,
         channels: channelStats,

@@ -82,6 +82,11 @@ export interface TaskRealtimePayload {
   archived?: boolean;
 }
 
+export interface PresenceChangedPayload {
+  userId: string;
+  status: "online" | "idle" | "offline";
+}
+
 /** Internal, transport-neutral description of something that happened. */
 export type RealtimeEnvelope =
   | { kind: "message:new"; businessId: string; conversationId: string; message: MessageRow }
@@ -102,6 +107,8 @@ export type RealtimeEnvelope =
   | { kind: "task:created"; businessId: string; payload: TaskRealtimePayload }
   | { kind: "task:updated"; businessId: string; payload: TaskRealtimePayload }
   | { kind: "task:moved"; businessId: string; payload: TaskRealtimePayload }
+  /** `teamIds`: teams the user belongs to (resolved by the emitter), used to scope delivery to team leads. */
+  | { kind: "presence:changed"; businessId: string; payload: PresenceChangedPayload; teamIds: string[] }
   /** Escalation resolved/reassigned: re-check staff message subscriptions for this conversation. */
   | { kind: "access:changed"; businessId: string; conversationId: string }
   | { kind: "user:disconnect"; businessId: string; userId: string };
@@ -112,6 +119,8 @@ interface ClientConnection {
   subscriptions: Set<string>;
   /** Cleared on every heartbeat ping, set again by the pong. */
   isAlive: boolean;
+  /** Short-lived cache of the teams this (team_lead) user leads, for presence scoping. */
+  ledTeams?: { ids: string[]; expiresAt: number };
 }
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -188,6 +197,36 @@ async function recheckAccess(env: Extract<RealtimeEnvelope, { kind: "access:chan
   }
 }
 
+const LED_TEAMS_TTL_MS = 60_000;
+
+async function ledTeamIds(client: ClientConnection): Promise<string[]> {
+  const cached = client.ledTeams;
+  if (cached && cached.expiresAt > Date.now()) return cached.ids;
+  const scope = await getVisibleTeamScope(client.user);
+  const ids = scope.teamIds ?? [];
+  client.ledTeams = { ids, expiresAt: Date.now() + LED_TEAMS_TTL_MS };
+  return ids;
+}
+
+/**
+ * presence:changed goes to HR+ (all) and to team leads whose team contains the
+ * user (or who are the user). Employees never receive it.
+ */
+async function deliverPresenceChanged(env: Extract<RealtimeEnvelope, { kind: "presence:changed" }>): Promise<void> {
+  for (const c of clientsOf(env.businessId, (x) => x.user.role === "super_admin" || x.user.role === "hr_manager")) {
+    send(c, "presence:changed", env.payload);
+  }
+  for (const c of clientsOf(env.businessId, (x) => x.user.role === "team_lead")) {
+    if (c.user.sub === env.payload.userId) {
+      send(c, "presence:changed", env.payload);
+      continue;
+    }
+    if (env.teamIds.length === 0) continue;
+    const led = await ledTeamIds(c).catch(() => [] as string[]);
+    if (env.teamIds.some((t) => led.includes(t))) send(c, "presence:changed", env.payload);
+  }
+}
+
 /** Deliver one envelope to the sockets connected to this process, applying role scoping. */
 export async function deliverLocal(env: RealtimeEnvelope): Promise<void> {
   switch (env.kind) {
@@ -241,6 +280,9 @@ export async function deliverLocal(env: RealtimeEnvelope): Promise<void> {
       }
       return;
     }
+
+    case "presence:changed":
+      return deliverPresenceChanged(env);
 
     case "access:changed":
       return recheckAccess(env);

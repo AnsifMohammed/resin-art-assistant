@@ -27,7 +27,12 @@ import Settings from "./pages/Settings.tsx";
 import StaffChat from "./pages/StaffChat.tsx";
 import HRPortal from "./pages/HRPortal.tsx";
 import Tasks from "./pages/Tasks.tsx";
+import LoginActivity from "./pages/LoginActivity.tsx";
 import SuperAdminDashboard from "./pages/SuperAdminDashboard.tsx";
+import Onboarding from "./pages/Onboarding.tsx";
+import Profile from "./pages/Profile.tsx";
+import SecuritySetup from "./pages/SecuritySetup.tsx";
+import ChangePassword from "./pages/ChangePassword.tsx";
 
 const SentryRoutes = Sentry.withSentryReactRouterV7Routing(Routes);
 const ECOMMERCE_ENABLED = import.meta.env.VITE_FEATURES_ECOMMERCE === "true";
@@ -65,6 +70,11 @@ export default function App() {
         <Route path="/pay/:id" element={<PublicPaymentPage />} />
 
         <Route element={<RequireAuth />}>
+          {/* Focused layouts (no app shell). RequireAuth redirects here until the profile / 2FA is done. */}
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/security-setup" element={<SecuritySetup />} />
+          <Route path="/change-password" element={<ChangePassword />} />
+
           <Route element={<AppShell />}>
             {/* Super Admin only routes */}
             <Route element={<RequireSuperAdmin />}>
@@ -77,6 +87,7 @@ export default function App() {
             <Route element={<RequireHR />}>
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/users" element={<UserManagement />} />
+              <Route path="/login-activity" element={<LoginActivity />} />
               <Route path="/teams" element={<Teams />} />
               <Route path="/templates" element={<Templates />} />
               <Route path="/ig-comments" element={<IGComments />} />
@@ -95,6 +106,7 @@ export default function App() {
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/hr" element={<HRPortal />} />
+            <Route path="/profile" element={<Profile />} />
             <Route path="/escalations" element={<Escalations />} />
             <Route path="/conversations/:id" element={<StaffChat />} />
 

@@ -20,6 +20,7 @@ import {
   PauseCircle,
   PlayCircle,
   Search,
+  Activity,
 } from "lucide-react";
 import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
@@ -58,6 +59,7 @@ const NAV_COMMANDS: NavCommand[] = [
   { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen, adminOnly: true },
   { to: "/audit-log", label: "Audit Log", icon: ClipboardList, adminOnly: true },
   { to: "/users", label: "Users", icon: UserCheck, adminOnly: true },
+  { to: "/login-activity", label: "Login Activity", icon: Activity, adminOnly: true },
   { to: "/teams", label: "Teams", icon: UsersRound, adminOnly: true },
   { to: "/settings", label: "Settings", icon: Settings, adminOnly: true },
 ];

@@ -91,6 +91,27 @@ export const queryKeys = {
     all: ["payments"] as const,
     byOrder: (orderId: string) => [...queryKeys.payments.all, "order", orderId] as const,
   },
+  presence: {
+    all: ["presence"] as const,
+    map: () => [...queryKeys.presence.all, "map"] as const,
+    summary: (date: string) => [...queryKeys.presence.all, "summary", date] as const,
+  },
+  loginEvents: {
+    all: ["login-events"] as const,
+    list: (params: object) => [...queryKeys.loginEvents.all, "list", params] as const,
+    summary: () => [...queryKeys.loginEvents.all, "summary"] as const,
+    me: () => [...queryKeys.loginEvents.all, "me"] as const,
+  },
+  workforceSettings: {
+    attendance: ["workforce-settings", "attendance"] as const,
+    presence: ["workforce-settings", "presence"] as const,
+  },
+  interviews: {
+    all: ["interviews"] as const,
+    list: (params: Record<string, unknown>) => [...queryKeys.interviews.all, "list", params] as const,
+    byCustomer: (customerId: string) => [...queryKeys.interviews.all, "customer", customerId] as const,
+  },
+  passwordStatus: ["account", "password-status"] as const,
   igComments: {
     all: ["igComments"] as const,
     lists: () => [...queryKeys.igComments.all, "list"] as const,

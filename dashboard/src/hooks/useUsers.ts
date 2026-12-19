@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createUser, listUsers, updateUser } from "../api/users.ts";
+import { createUser, listUsers, resendUserCredentials, updateUser } from "../api/users.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
 import type { CreateUserRequest, UserListResponse } from "../types/index.ts";
 
@@ -48,5 +48,12 @@ export function useUpdateUser() {
       // Deactivated staff may hold assigned escalations.
       void qc.invalidateQueries({ queryKey: queryKeys.escalations.all });
     },
+  });
+}
+
+/** HR+ only: POST /users/:id/resend-credentials */
+export function useResendCredentials() {
+  return useMutation({
+    mutationFn: (id: string) => resendUserCredentials(id),
   });
 }

@@ -14,6 +14,7 @@ export const QUEUES = {
   processIgComment: "process-ig-comment",
   periodicDigest: "periodic-digest",
   overdueTasks: "overdue-tasks",
+  presenceSweep: "presence-sweep",
 } as const;
 
 /** Seconds to wait after the first message of a burst before running the AI (message batching). */
@@ -100,6 +101,8 @@ export async function initQueue(): Promise<PgBoss | null> {
       expireInSeconds: 120,
     });
     await boss.createQueue(QUEUES.periodicDigest);
+    await boss.createQueue(QUEUES.overdueTasks);
+    await boss.createQueue(QUEUES.presenceSweep);
 
     running = true;
     logger.info("pg-boss background job queue initialized");

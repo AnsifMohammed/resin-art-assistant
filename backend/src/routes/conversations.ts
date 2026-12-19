@@ -43,6 +43,7 @@ const conversationsQuerySchema = z.object({
     .optional()
     .transform((v) => v || undefined),
   unread: z.enum(["true", "false"]).optional(),
+  mine: z.enum(["true", "false"]).optional(),
 });
 
 /** Escape LIKE wildcards so user input matches literally. */
@@ -141,13 +142,16 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
         throw new AppError(400, "Invalid query parameters", "VALIDATION_ERROR");
       }
 
-      const { state, tag, channel, type, page, limit, search, unread } = parsed.data;
+      const { state, tag, channel, type, page, limit, search, unread, mine } = parsed.data;
       const businessId = request.user.businessId;
       const offset = (page - 1) * limit;
 
       const ordersCountExpr = sql<number>`(select count(*)::int from ${orders} where ${orders.customerId} = ${conversations.customerId} and ${orders.businessId} = ${businessId} and ${orders.isDeleted} = false and ${orders.status} <> 'cancelled')`;
 
       const conditions = [eq(conversations.businessId, businessId)];
+      if (mine === "true") {
+        conditions.push(eq(customers.assignedToUserId, request.user.sub));
+      }
       if (request.user.role === "employee") {
         conditions.push(eq(conversations.state, "escalated"));
         conditions.push(

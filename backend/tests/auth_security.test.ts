@@ -102,6 +102,7 @@ vi.mock("../src/db/index.ts", () => {
         }),
       }),
     },
+    dbSsl: undefined,
     schema: {},
     sql,
   };

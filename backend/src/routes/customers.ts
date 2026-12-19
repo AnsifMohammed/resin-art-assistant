@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "../db/index.ts";
@@ -11,6 +11,7 @@ import {
   conversations,
   customers,
   escalations,
+  interviews,
   messages,
   orderItems,
   orders,
@@ -29,9 +30,9 @@ import {
   type OrderStats,
   type Segment,
 } from "../lib/segments.ts";
-import { authenticate } from "../middleware/authenticate.ts";
+import { authenticate, type JwtPayload } from "../middleware/authenticate.ts";
 import { requireTeamLeadOrAbove as requireAdmin } from "../middleware/requireTeamLeadOrAbove.ts";
-import { emitCustomerUpdated } from "../realtime/events.ts";
+import { emitConversationUpdated, emitCustomerUpdated } from "../realtime/events.ts";
 
 type CustomerRow = typeof customers.$inferSelect;
 
@@ -52,6 +53,7 @@ const listQuerySchema = z.object({
   experienceLevel: z.string().trim().max(40).optional(),
   leadCategory: z.string().trim().max(60).optional(),
   assignedToUserId: z.string().trim().max(60).optional(),
+  mine: z.enum(["true", "false"]).optional(),
   sort: z.enum(["recent", "spend", "orders", "name"]).default("recent"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(24),
@@ -86,6 +88,8 @@ const patchSchema = z.strictObject({
   leadCategory: nullableText(60),
   fitScore: z.number().int().min(0).max(100).nullable(),
   resumeUrl: nullableText(500),
+  roleApplied: nullableText(120),
+  source: nullableText(60),
   assignedToUserId: nullableText(60),
 }).partial();
 
@@ -95,6 +99,8 @@ const createLeadSchema = z.object({
   channel: z.enum(["whatsapp", "instagram"]).default("whatsapp"),
   city: z.string().trim().max(80).optional().nullable(),
   notes: z.string().trim().max(2000).optional().nullable(),
+  roleApplied: z.string().trim().max(120).optional().nullable(),
+  source: z.string().trim().max(60).optional().nullable(),
   leadStage: z.enum(["new", "screened", "shortlisted", "interview", "placed", "rejected"]).default("new"),
   experienceYears: z.coerce.number().int().min(0).max(50).optional().nullable(),
   experienceLevel: z.string().trim().max(40).optional().nullable(),
@@ -111,6 +117,22 @@ const createLeadSchema = z.object({
   leadCategory: z.string().trim().max(60).optional().nullable(),
   fitScore: z.coerce.number().int().min(0).max(100).optional().nullable(),
   assignedToUserId: z.string().trim().max(60).optional().nullable(),
+});
+
+const importPreviewRowSchema = z.object({
+  name: z.string().trim().optional().default(""),
+  handleOrPhone: z.string().trim().optional().default(""),
+  channel: z.string().trim().optional().default("whatsapp"),
+  roleApplied: z.string().trim().max(120).optional().nullable(),
+  source: z.string().trim().max(60).optional().nullable(),
+  city: z.string().trim().max(80).optional().nullable(),
+  experienceYears: z.union([z.number(), z.string()]).optional().nullable(),
+  skills: z.union([z.array(z.string()), z.string()]).optional(),
+  notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+const importPreviewSchema = z.object({
+  rows: z.array(importPreviewRowSchema).min(1).max(500),
 });
 
 const importLeadsSchema = z.object({
@@ -174,11 +196,24 @@ interface ItemRow {
   lastOrderAt: Date | null;
 }
 
+export interface CustomerEnrichment {
+  assignedTo?: { id: string; name: string } | null;
+  nextInterview?: {
+    id: string;
+    scheduledAt: Date;
+    mode: string;
+    status: string;
+    locationOrLink: string | null;
+    interviewerName: string | null;
+  } | null;
+}
+
 /** Public CustomerListItem shape (docs/contracts.md, "Customers"). */
-export function toCustomerItem(row: ItemRow, now: Date = new Date()) {
+export function toCustomerItem(row: ItemRow, now: Date = new Date(), extra?: CustomerEnrichment) {
   const c = row.customer;
   const ordersCount = Number(row.ordersCount ?? 0);
   const lastOrderAt = row.lastOrderAt ?? null;
+  const prefRoles = Array.isArray(c.jobPreferences?.roles) ? c.jobPreferences.roles : [];
   return {
     id: c.id,
     name: c.name,
@@ -205,7 +240,14 @@ export function toCustomerItem(row: ItemRow, now: Date = new Date()) {
     leadCategory: c.leadCategory ?? null,
     fitScore: c.fitScore ?? null,
     resumeUrl: c.resumeUrl ?? null,
+    resumeFileName: c.resumeFileName ?? null,
+    resumeMimeType: c.resumeMimeType ?? null,
+    resumeSizeBytes: c.resumeSizeBytes ?? null,
+    roleApplied: c.roleApplied ?? prefRoles[0] ?? null,
+    source: c.source ?? null,
     assignedToUserId: c.assignedToUserId ?? null,
+    assignedTo: extra?.assignedTo ?? null,
+    nextInterview: extra?.nextInterview ?? null,
     totalSpend: Number(row.totalSpend ?? 0),
     lastOrderAt,
     segments: segmentsFor(
@@ -220,6 +262,92 @@ export function toCustomerItem(row: ItemRow, now: Date = new Date()) {
       now,
     ),
   };
+}
+
+/** Batch-load assigned recruiter names and next upcoming interview for customer rows. */
+async function loadEnrichmentMap(businessId: string, rows: ItemRow[]): Promise<Map<string, CustomerEnrichment>> {
+  const out = new Map<string, CustomerEnrichment>();
+  if (rows.length === 0) return out;
+
+  const customerIds = rows.map((r) => r.customer.id);
+  const assignedIds = [...new Set(rows.map((r) => r.customer.assignedToUserId).filter((v): v is string => Boolean(v)))];
+
+  // Fetch upcoming interviews for these candidates
+  const nowMinus1h = new Date(Date.now() - 60 * 60 * 1000);
+  let upcomingRows: Array<{
+    id: string;
+    customerId: string;
+    scheduledAt: Date;
+    mode: string;
+    status: string;
+    locationOrLink: string | null;
+    interviewerUserId: string | null;
+  }> = [];
+  try {
+    upcomingRows = await db
+      .select({
+        id: interviews.id,
+        customerId: interviews.customerId,
+        scheduledAt: interviews.scheduledAt,
+        mode: interviews.mode,
+        status: interviews.status,
+        locationOrLink: interviews.locationOrLink,
+        interviewerUserId: interviews.interviewerUserId,
+      })
+      .from(interviews)
+      .where(
+        and(
+          eq(interviews.businessId, businessId),
+          inArray(interviews.customerId, customerIds),
+          inArray(interviews.status, ["scheduled", "rescheduled"]),
+          gte(interviews.scheduledAt, nowMinus1h),
+        ),
+      )
+      .orderBy(asc(interviews.scheduledAt));
+  } catch {
+    upcomingRows = [];
+  }
+
+  const interviewerIds = upcomingRows
+    .map((i) => i.interviewerUserId)
+    .filter((v): v is string => Boolean(v));
+  const allUserIds = [...new Set([...assignedIds, ...interviewerIds])];
+
+  const userMap = new Map<string, { id: string; name: string }>();
+  if (allUserIds.length > 0) {
+    try {
+      const userRows = await db
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(and(eq(users.businessId, businessId), inArray(users.id, allUserIds)));
+      for (const u of userRows) userMap.set(u.id, u);
+    } catch {
+      // ignore if mocked without users table
+    }
+  }
+
+  const nextInterviewByCustomer = new Map<string, CustomerEnrichment["nextInterview"]>();
+  for (const iv of upcomingRows) {
+    if (!nextInterviewByCustomer.has(iv.customerId)) {
+      nextInterviewByCustomer.set(iv.customerId, {
+        id: iv.id,
+        scheduledAt: iv.scheduledAt,
+        mode: iv.mode,
+        status: iv.status,
+        locationOrLink: iv.locationOrLink,
+        interviewerName: iv.interviewerUserId ? (userMap.get(iv.interviewerUserId)?.name ?? null) : null,
+      });
+    }
+  }
+
+  for (const r of rows) {
+    const uid = r.customer.assignedToUserId;
+    out.set(r.customer.id, {
+      assignedTo: uid ? (userMap.get(uid) ?? { id: uid, name: "Recruiter" }) : null,
+      nextInterview: nextInterviewByCustomer.get(r.customer.id) ?? null,
+    });
+  }
+  return out;
 }
 
 const ORDER_BY: Record<"recent" | "spend" | "orders" | "name", (s: OrderStats, l: ReturnType<typeof latestConversation>) => SQL[]> = {
@@ -241,7 +369,41 @@ async function loadCustomerItem(id: string, businessId: string) {
     .leftJoinLateral(latest, sql`true`)
     .where(and(eq(customers.id, id), eq(customers.businessId, businessId)));
   if (!row) throw new AppError(404, "Customer not found", "NOT_FOUND");
-  return toCustomerItem(row as ItemRow);
+  const typedRow = row as ItemRow;
+  const enrichment = await loadEnrichmentMap(businessId, [typedRow]);
+  return toCustomerItem(typedRow, new Date(), enrichment.get(typedRow.customer.id));
+}
+
+async function assertTeamLeadCanAccessCustomer(user: JwtPayload, customer: CustomerRow): Promise<void> {
+  if (user.role !== "team_lead") return;
+  if (!customer.assignedToUserId || customer.assignedToUserId === user.sub) return;
+  const [assignee] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(and(eq(users.id, customer.assignedToUserId), eq(users.businessId, user.businessId)));
+  if (assignee?.role === "employee") return;
+  throw new AppError(403, "Not allowed to access this candidate", "FORBIDDEN");
+}
+
+async function assertCanAssignRecruiter(
+  user: JwtPayload,
+  businessId: string,
+  targetUserId: string | null,
+): Promise<void> {
+  if (user.role !== "hr_manager" && user.role !== "super_admin") {
+    throw new AppError(403, "Only HR Manager or Super Admin can assign recruiters", "FORBIDDEN");
+  }
+  if (targetUserId === null) return;
+  const [target] = await db
+    .select({ id: users.id, active: users.active })
+    .from(users)
+    .where(and(eq(users.id, targetUserId), eq(users.businessId, businessId)));
+  if (!target) {
+    throw new AppError(404, "Recruiter user not found", "USER_NOT_FOUND");
+  }
+  if (!target.active) {
+    throw new AppError(400, "Cannot assign to a deactivated user", "USER_INACTIVE");
+  }
 }
 
 async function findCustomer(id: string, businessId: string): Promise<CustomerRow> {
@@ -267,7 +429,13 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     if (q.leadStage) conditions.push(eq(customers.leadStage, q.leadStage));
     if (q.experienceLevel) conditions.push(eq(customers.experienceLevel, q.experienceLevel));
     if (q.leadCategory) conditions.push(eq(customers.leadCategory, q.leadCategory));
-    if (q.assignedToUserId) conditions.push(eq(customers.assignedToUserId, q.assignedToUserId));
+    if (q.mine === "true") {
+      conditions.push(eq(customers.assignedToUserId, request.user.sub));
+    } else if (q.assignedToUserId === "unassigned") {
+      conditions.push(isNull(customers.assignedToUserId));
+    } else if (q.assignedToUserId) {
+      conditions.push(eq(customers.assignedToUserId, q.assignedToUserId));
+    }
     if (request.user.role === "team_lead") {
       // Team leads see their own leads, their team's (employees') leads, or unassigned leads.
       const teamEmployees = db
@@ -321,13 +489,15 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     ]);
 
     const now = new Date();
+    const typedRows = rows as ItemRow[];
+    const enrichment = await loadEnrichmentMap(businessId, typedRows);
     const countsRow = (countRows[0] ?? {}) as Partial<Record<Segment, number>>;
     const counts = Object.fromEntries(
       SEGMENTS.map((s) => [s, Number(countsRow[s] ?? 0)]),
     ) as Record<Segment, number>;
 
     return {
-      customers: rows.map((r) => toCustomerItem(r as ItemRow, now)),
+      customers: typedRows.map((r) => toCustomerItem(r, now, enrichment.get(r.customer.id))),
       pagination: { page: q.page, limit: q.limit, total: Number(totalRows[0]?.count ?? 0) },
       counts,
       typeCounts: {
@@ -338,11 +508,15 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     };
   });
 
-  // GET /customers/:id - Admin only
+  // GET /customers/:id - Admin / Team Lead (scoped)
   app.get<{ Params: { id: string } }>(
     "/customers/:id",
     { preHandler: [authenticate, requireAdmin] },
-    async (request) => ({ customer: await loadCustomerItem(request.params.id, request.user.businessId) }),
+    async (request) => {
+      const existing = await findCustomer(request.params.id, request.user.businessId);
+      await assertTeamLeadCanAccessCustomer(request.user, existing);
+      return { customer: await loadCustomerItem(request.params.id, request.user.businessId) };
+    },
   );
 
   // PATCH /customers/:id - Admin only. Profile, segment flags and opt-out.
@@ -353,6 +527,11 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const input = parseOrThrow(patchSchema, request.body ?? {}, "Invalid customer payload");
       const businessId = request.user.businessId;
       const existing = await findCustomer(request.params.id, businessId);
+      await assertTeamLeadCanAccessCustomer(request.user, existing);
+
+      if (input.assignedToUserId !== undefined && input.assignedToUserId !== existing.assignedToUserId) {
+        await assertCanAssignRecruiter(request.user, businessId, input.assignedToUserId);
+      }
 
       const set: Partial<CustomerRow> = {};
       const changed: string[] = [];
@@ -371,6 +550,8 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
         "leadCategory",
         "fitScore",
         "resumeUrl",
+        "roleApplied",
+        "source",
         "assignedToUserId",
       ] as const) {
         const value = input[key];
@@ -408,7 +589,21 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
             details: { customerId: existing.id, ...details },
           });
 
-        const profileFields = changed.filter((f) => f !== "optedOut");
+        if (changed.includes("leadStage")) {
+          await audit("lead_stage_changed", {
+            fromStage: existing.leadStage,
+            toStage: input.leadStage,
+          });
+        }
+        if (changed.includes("assignedToUserId")) {
+          await audit("recruiter_assigned", {
+            assignedToUserId: input.assignedToUserId ?? null,
+            previousAssignedToUserId: existing.assignedToUserId ?? null,
+          });
+        }
+        const profileFields = changed.filter(
+          (f) => f !== "optedOut" && f !== "leadStage" && f !== "assignedToUserId",
+        );
         if (profileFields.length > 0) await audit("customer_updated", { fields: profileFields });
         if (optChange !== undefined) {
           await audit(optChange ? "customer_opted_out" : "customer_opted_in", { source: "admin" });
@@ -466,6 +661,10 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const input = parseOrThrow(createLeadSchema, request.body ?? {}, "Invalid lead payload");
       const businessId = request.user.businessId;
 
+      if (input.assignedToUserId) {
+        await assertCanAssignRecruiter(request.user, businessId, input.assignedToUserId);
+      }
+
       const [chan] = await db
         .select()
         .from(channels)
@@ -474,13 +673,20 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
         throw new AppError(400, `No active ${input.channel} channel configured`, "CHANNEL_NOT_FOUND");
       }
 
+      const normalizedHandle = input.handleOrPhone.trim();
       const [existing] = await db
         .select()
         .from(customers)
-        .where(and(eq(customers.channelId, chan.id), eq(customers.handleOrPhone, input.handleOrPhone)));
+        .where(and(eq(customers.channelId, chan.id), eq(customers.handleOrPhone, normalizedHandle)));
       if (existing) {
-        throw new AppError(409, "A lead with this phone/handle already exists", "DUPLICATE_LEAD");
+        throw new AppError(409, "A candidate with this phone/handle already exists", "DUPLICATE_LEAD");
       }
+
+      const roleApplied = input.roleApplied?.trim() || null;
+      const mergedJobPrefs = {
+        ...input.jobPreferences,
+        ...(roleApplied && !(input.jobPreferences.roles?.length) ? { roles: [roleApplied] } : {}),
+      };
 
       const [created] = await db
         .insert(customers)
@@ -488,39 +694,164 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
           businessId,
           channelId: chan.id,
           name: input.name,
-          handleOrPhone: input.handleOrPhone,
+          handleOrPhone: normalizedHandle,
           city: input.city ?? null,
           notes: input.notes ?? null,
+          roleApplied,
+          source: input.source?.trim() || "manual",
           leadStage: input.leadStage,
           experienceYears: input.experienceYears ?? null,
           experienceLevel: input.experienceLevel ?? null,
           skills: input.skills,
-          jobPreferences: input.jobPreferences as typeof customers.$inferInsert["jobPreferences"],
+          jobPreferences: mergedJobPrefs as typeof customers.$inferInsert["jobPreferences"],
           leadCategory: input.leadCategory ?? null,
           fitScore: input.fitScore ?? null,
           assignedToUserId: input.assignedToUserId ?? null,
         })
         .returning();
 
-      if (!created) throw new AppError(500, "Failed to create lead", "INTERNAL_ERROR");
+      if (!created) throw new AppError(500, "Failed to create candidate", "INTERNAL_ERROR");
 
-      await db.insert(conversations).values({
-        businessId,
-        customerId: created.id,
-        channelId: chan.id,
-        state: "ai_active",
-        tag: "new_enquiry",
-      });
+      const [conv] = await db
+        .insert(conversations)
+        .values({
+          businessId,
+          customerId: created.id,
+          channelId: chan.id,
+          state: "ai_active",
+          tag: "new_enquiry",
+          lastMessageAt: new Date(),
+        })
+        .returning({ id: conversations.id });
 
       await db.insert(auditLog).values({
         businessId,
         actorId: request.user.sub,
         actorType: request.user.role,
         action: "lead_created",
-        details: { customerId: created.id, name: created.name, handleOrPhone: created.handleOrPhone },
+        conversationId: conv?.id ?? null,
+        details: {
+          customerId: created.id,
+          name: created.name,
+          handleOrPhone: created.handleOrPhone,
+          channel: input.channel,
+          roleApplied,
+          source: created.source,
+        },
       });
 
+      emitCustomerUpdated(businessId, { customerId: created.id });
+      if (conv) {
+        emitConversationUpdated(businessId, {
+          conversationId: conv.id,
+          state: "ai_active",
+          tag: "new_enquiry",
+        });
+      }
+
       return reply.status(201).send({ customer: await loadCustomerItem(created.id, businessId) });
+    },
+  );
+
+  // GET /customers/import/template - Download CSV template
+  app.get(
+    "/customers/import/template",
+    { preHandler: [authenticate, requireAdmin] },
+    async (_request, reply) => {
+      const csv = [
+        "name,handleOrPhone,channel,roleApplied,source,city,experienceYears,skills,notes",
+        'Priya Nair,919876543210,whatsapp,Full Stack Developer,LinkedIn,Coimbatore,3,"React;Node.js;TypeScript",Immediate joiner',
+        'Arjun Menon,@arjun_menon,instagram,Inside Sales Executive,Referral,Kochi,1,"CRM;B2B Sales",Prefers day shift',
+      ].join("\n");
+      return reply
+        .header("Content-Type", "text/csv; charset=utf-8")
+        .header("Content-Disposition", 'attachment; filename="knowvya-candidates-template.csv"')
+        .send(csv);
+    },
+  );
+
+  // POST /customers/import/preview - Validate CSV rows and check duplicates before import
+  app.post(
+    "/customers/import/preview",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const input = parseOrThrow(importPreviewSchema, request.body ?? {}, "Invalid preview payload");
+      const businessId = request.user.businessId;
+
+      const existingRows = await db
+        .select({ handleOrPhone: customers.handleOrPhone })
+        .from(customers)
+        .where(eq(customers.businessId, businessId));
+      const existingHandles = new Set(existingRows.map((r) => r.handleOrPhone.trim().toLowerCase()));
+      const seenInBatch = new Set<string>();
+
+      const previewRows = input.rows.map((raw, idx) => {
+        const rowNumber = idx + 1;
+        const errors: string[] = [];
+        const name = (raw.name ?? "").trim();
+        const handleOrPhone = (raw.handleOrPhone ?? "").trim();
+        const channelRaw = (raw.channel ?? "whatsapp").trim().toLowerCase();
+        const channel = channelRaw === "instagram" ? "instagram" : channelRaw === "whatsapp" || channelRaw === "" ? "whatsapp" : null;
+
+        if (!name) errors.push("Name is required");
+        if (handleOrPhone.length < 3) errors.push("Phone or handle must be at least 3 characters");
+        if (!channel) errors.push(`Unsupported channel "${raw.channel}" (use whatsapp or instagram)`);
+
+        let experienceYears: number | null = null;
+        if (raw.experienceYears !== undefined && raw.experienceYears !== null && String(raw.experienceYears).trim() !== "") {
+          const parsedExp = Number(raw.experienceYears);
+          if (!Number.isFinite(parsedExp) || parsedExp < 0 || parsedExp > 50) {
+            errors.push("Experience years must be between 0 and 50");
+          } else {
+            experienceYears = Math.round(parsedExp);
+          }
+        }
+
+        const skills = Array.isArray(raw.skills)
+          ? raw.skills.map((s) => s.trim()).filter(Boolean)
+          : typeof raw.skills === "string"
+            ? raw.skills.split(/[;|]/).map((s) => s.trim()).filter(Boolean)
+            : [];
+
+        const normalizedKey = handleOrPhone.toLowerCase();
+        let status: "valid" | "duplicate" | "error" = "valid";
+        if (errors.length > 0) {
+          status = "error";
+        } else if (existingHandles.has(normalizedKey)) {
+          status = "duplicate";
+          errors.push("Already exists in directory");
+        } else if (seenInBatch.has(normalizedKey)) {
+          status = "duplicate";
+          errors.push("Duplicate phone/handle in this CSV");
+        } else {
+          seenInBatch.add(normalizedKey);
+        }
+
+        return {
+          rowNumber,
+          status,
+          errors,
+          data: {
+            name,
+            handleOrPhone,
+            channel: (channel ?? "whatsapp") as "whatsapp" | "instagram",
+            roleApplied: raw.roleApplied?.trim() || null,
+            source: raw.source?.trim() || "csv_import",
+            city: raw.city?.trim() || null,
+            experienceYears,
+            skills,
+            notes: raw.notes?.trim() || null,
+          },
+        };
+      });
+
+      return {
+        totalRows: previewRows.length,
+        validCount: previewRows.filter((r) => r.status === "valid").length,
+        duplicateCount: previewRows.filter((r) => r.status === "duplicate").length,
+        errorCount: previewRows.filter((r) => r.status === "error").length,
+        rows: previewRows,
+      };
     },
   );
 
@@ -541,25 +872,45 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       let createdCount = 0;
       let skippedDuplicates = 0;
       const errors: Array<{ index: number; handleOrPhone: string; reason: string }> = [];
+      const seenBatch = new Set<string>();
 
       await db.transaction(async (tx) => {
         for (let i = 0; i < input.leads.length; i++) {
           const row = input.leads[i]!;
+          const normalizedHandle = row.handleOrPhone.trim();
+          const batchKey = normalizedHandle.toLowerCase();
+          if (seenBatch.has(batchKey)) {
+            skippedDuplicates++;
+            continue;
+          }
+          seenBatch.add(batchKey);
+
           const channelId = channelByType.get(row.channel) ?? bizChannels[0]?.id;
           if (!channelId) {
-            errors.push({ index: i, handleOrPhone: row.handleOrPhone, reason: "No channel available" });
+            errors.push({ index: i, handleOrPhone: normalizedHandle, reason: "No channel available" });
             continue;
           }
 
           const [existing] = await tx
             .select({ id: customers.id })
             .from(customers)
-            .where(and(eq(customers.channelId, channelId), eq(customers.handleOrPhone, row.handleOrPhone)));
+            .where(
+              and(
+                eq(customers.businessId, businessId),
+                sql`lower(btrim(${customers.handleOrPhone})) = ${batchKey}`,
+              ),
+            );
 
           if (existing) {
             skippedDuplicates++;
             continue;
           }
+
+          const roleApplied = row.roleApplied?.trim() || null;
+          const mergedJobPrefs = {
+            ...row.jobPreferences,
+            ...(roleApplied && !(row.jobPreferences.roles?.length) ? { roles: [roleApplied] } : {}),
+          };
 
           const [inserted] = await tx
             .insert(customers)
@@ -567,17 +918,19 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
               businessId,
               channelId,
               name: row.name,
-              handleOrPhone: row.handleOrPhone,
+              handleOrPhone: normalizedHandle,
               city: row.city ?? null,
               notes: row.notes ?? null,
+              roleApplied,
+              source: row.source?.trim() || "csv_import",
               leadStage: row.leadStage,
               experienceYears: row.experienceYears ?? null,
               experienceLevel: row.experienceLevel ?? null,
               skills: row.skills,
-              jobPreferences: row.jobPreferences as typeof customers.$inferInsert["jobPreferences"],
+              jobPreferences: mergedJobPrefs as typeof customers.$inferInsert["jobPreferences"],
               leadCategory: row.leadCategory ?? null,
               fitScore: row.fitScore ?? null,
-              assignedToUserId: row.assignedToUserId ?? null,
+              assignedToUserId: null,
             })
             .returning({ id: customers.id });
 
@@ -588,6 +941,7 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
               channelId,
               state: "ai_active",
               tag: "new_enquiry",
+              lastMessageAt: new Date(),
             });
             createdCount++;
           }
@@ -604,6 +958,7 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
 
       return reply.status(201).send({
         created: createdCount,
+        createdCount,
         skippedDuplicates,
         errors,
       });
@@ -631,6 +986,8 @@ export const customerRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
           await tx.delete(messages).where(inArray(messages.conversationId, convIds));
           await tx.delete(conversations).where(inArray(conversations.id, convIds));
         }
+
+        await tx.delete(interviews).where(eq(interviews.customerId, existing.id));
 
         await tx
           .delete(customers)

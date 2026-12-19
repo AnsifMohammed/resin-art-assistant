@@ -146,6 +146,11 @@ export interface AuthUser {
   role: Role;
   businessId: string;
   email?: string;
+  /** Employee-track flags from POST /auth/login and GET /auth/me (absent on the decoded-JWT fallback). */
+  profileCompleted?: boolean;
+  mfaEnabled?: boolean;
+  /** Derived server-side: 2FA required for this user but not yet enabled. */
+  mustSetupMfa?: boolean;
 }
 
 export interface LoginRequest {
@@ -156,6 +161,21 @@ export interface LoginRequest {
 export interface LoginResponse {
   token: string;
   user: AuthUser & { email: string };
+}
+
+/** POST /auth/login for a user with 2FA enabled: no session token yet. */
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeToken: string;
+}
+
+export type LoginResult = LoginResponse | MfaChallengeResponse;
+
+/** POST /auth/2fa/verify */
+export interface MfaVerifyRequest {
+  challengeToken: string;
+  code?: string;
+  recoveryCode?: string;
 }
 
 export interface MeResponse {
@@ -221,6 +241,11 @@ export interface Customer {
   leadCategory?: string | null;
   fitScore?: number | null;
   resumeUrl?: string | null;
+  resumeFileName?: string | null;
+  resumeMimeType?: string | null;
+  resumeSizeBytes?: number | null;
+  roleApplied?: string | null;
+  source?: string | null;
   assignedToUserId?: string | null;
   createdAt: ISODateString;
   updatedAt: ISODateString;
@@ -372,6 +397,8 @@ export interface ConversationListParams extends PageParams {
   search?: string;
   /** "true" = unread only. */
   unread?: "true" | "false";
+  /** "true" = candidates assigned to current user only. */
+  mine?: "true" | "false";
 }
 
 export interface ConversationListItem extends Conversation {
@@ -521,6 +548,10 @@ export interface AssignResponse {
 export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" | "lastLoginAt" | "createdAt"> & {
   managerId?: string | null;
   teams?: Array<{ id: string; name: string; color: string }>;
+  /** Employee track (HR+ list): 0-100, 2FA enabled / required flags. */
+  profileCompletion?: number;
+  mfaEnabled?: boolean;
+  mfaRequired?: boolean;
 };
 
 export interface UserListResponse {
@@ -539,8 +570,21 @@ export interface UpdateUserRequest {
   active: boolean;
 }
 
+export interface EmailSendStatus {
+  sent: boolean;
+  reason?: string | undefined;
+  error?: string | undefined;
+}
+
 export interface UserResponse {
   user: StaffUser;
+  emailStatus?: EmailSendStatus | undefined;
+}
+
+export interface ResendCredentialsResponse {
+  ok: true;
+  emailStatus: EmailSendStatus;
+  temporaryPassword?: string | undefined;
 }
 
 // ─── Settings (admin only) ─────────────────────────────────────────
@@ -762,6 +806,8 @@ export interface AnalyticsResponse {
   workforce?: { totalActive: number; checkedIn: number; checkedOut: number; absent: number };
   taskSummary?: { total: number; completed: number; overdue: number; completionRate: number };
   leads?: { newInPeriod: number; placed: number; prevNewInPeriod: number };
+  /** Employee-track live workforce block (absent on older backends). */
+  workforceLive?: import("./workforce.ts").WorkforceLive;
 }
 
 export interface StaffPerformanceItem {
@@ -944,6 +990,7 @@ export interface SocketEventMap {
   "task:created": Record<string, unknown>;
   "task:updated": Record<string, unknown>;
   "task:moved": Record<string, unknown>;
+  "presence:changed": { userId: string; status: "online" | "idle" | "offline" };
   subscribed: SubscribedEvent;
   "subscription:denied": SubscriptionDeniedEvent;
   "subscription:revoked": SubscriptionRevokedEvent;
@@ -1568,7 +1615,21 @@ export interface CustomerListItem {
   leadCategory?: string | null;
   fitScore?: number | null;
   resumeUrl?: string | null;
+  resumeFileName?: string | null;
+  resumeMimeType?: string | null;
+  resumeSizeBytes?: number | null;
+  roleApplied?: string | null;
+  source?: string | null;
   assignedToUserId?: string | null;
+  assignedTo?: { id: string; name: string } | null;
+  nextInterview?: {
+    id: string;
+    scheduledAt: ISODateString;
+    mode: "online" | "onsite";
+    status: string;
+    locationOrLink: string | null;
+    interviewerName: string | null;
+  } | null;
   /** Rupees. */
   totalSpend: number;
   lastOrderAt: ISODateString | null;
@@ -1582,6 +1643,7 @@ export interface CustomerListParams extends PageParams {
   experienceLevel?: string;
   leadCategory?: string;
   assignedToUserId?: string;
+  mine?: "true" | "false";
   search?: string;
   city?: string;
   language?: string;
@@ -1617,6 +1679,8 @@ export interface UpdateCustomerRequest {
   leadStage?: LeadStage;
   assignedToUserId?: string | null;
   resumeUrl?: string | null;
+  roleApplied?: string | null;
+  source?: string | null;
 }
 
 export interface CustomerOrderSummary {
@@ -1740,4 +1804,129 @@ export interface UpdateBroadcastRequest {
   variables?: Record<string, string>;
   scheduledAt?: string | null;
   action?: "schedule" | "send_now";
+}
+
+// ─── Employee profile + 2FA ─────────────────────────────────────────
+
+export const GENDERS = ["male", "female", "other", "prefer_not"] as const;
+export type Gender = (typeof GENDERS)[number];
+
+export interface EmployeeProfile {
+  employeeCode: string | null;
+  phone: string | null;
+  /** YYYY-MM-DD */
+  dateOfBirth: string | null;
+  gender: Gender | null;
+  addressLine: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  emergencyContactRelation: string | null;
+  designation: string | null;
+  department: string | null;
+  /** YYYY-MM-DD */
+  joiningDate: string | null;
+  photoUrl?: string | null;
+  profileCompletedAt?: ISODateString | null;
+}
+
+/** Editable fields (PUT /profile/me). employeeCode is HR-only (PUT /users/:id/profile). */
+export type ProfileInput = Partial<Omit<EmployeeProfile, "photoUrl" | "profileCompletedAt">>;
+
+export interface ProfileResponse {
+  profile: EmployeeProfile | null;
+  /** 0-100 */
+  completion: number;
+  completed: boolean;
+}
+
+export interface MfaSetupResponse {
+  otpauthUri: string;
+  secret: string;
+}
+
+export interface MfaEnableResponse {
+  recoveryCodes: string[];
+}
+
+export interface MfaDisableRequest {
+  password: string;
+  code: string;
+}
+
+// ─── Interviews & Candidate CRM ─────────────────────────────────────────────
+
+export type InterviewMode = "online" | "onsite";
+export type InterviewStatus = "scheduled" | "rescheduled" | "completed" | "cancelled";
+
+export interface InterviewItem {
+  id: string;
+  businessId: string;
+  customerId: string;
+  conversationId: string | null;
+  scheduledAt: ISODateString;
+  durationMinutes: number;
+  mode: InterviewMode;
+  locationOrLink: string | null;
+  interviewerUserId: string | null;
+  roleApplied: string | null;
+  status: InterviewStatus;
+  notes: string | null;
+  cancelReason: string | null;
+  confirmationSentAt: ISODateString | null;
+  createdByUserId: string | null;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+  candidate: {
+    id: string;
+    name: string | null;
+    handleOrPhone: string;
+    channel: ChannelType;
+    leadStage: LeadStage;
+    roleApplied: string | null;
+    conversationId: string | null;
+  } | null;
+  interviewer: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+}
+
+export interface InterviewListResponse {
+  interviews: InterviewItem[];
+  pagination?: Pagination;
+}
+
+export interface InterviewResponse {
+  interview: InterviewItem;
+}
+
+export interface CreateInterviewRequest {
+  customerId: string;
+  scheduledAt?: string | undefined;
+  date?: string | undefined;
+  time?: string | undefined;
+  durationMinutes?: number | undefined;
+  mode: InterviewMode;
+  locationOrLink?: string | null | undefined;
+  interviewerUserId?: string | null | undefined;
+  roleApplied?: string | null | undefined;
+  notes?: string | null | undefined;
+}
+
+export interface UpdateInterviewRequest {
+  scheduledAt?: string | undefined;
+  date?: string | undefined;
+  time?: string | undefined;
+  durationMinutes?: number | undefined;
+  mode?: InterviewMode | undefined;
+  locationOrLink?: string | null | undefined;
+  interviewerUserId?: string | null | undefined;
+  roleApplied?: string | null | undefined;
+  notes?: string | null | undefined;
+  status?: InterviewStatus | undefined;
+  cancelReason?: string | null | undefined;
 }

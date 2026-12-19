@@ -120,6 +120,7 @@ export const inMemoryRedisInstance = new InMemoryRedis();
 export const inMemoryLoginLimiter = new InMemoryRateLimiter(5, 15 * 60 * 1000);
 export const inMemoryLoginEmailLimiter = new InMemoryRateLimiter(5, 15 * 60 * 1000);
 export const inMemoryApiLimiter = new InMemoryRateLimiter(10, 1000);
+export const inMemoryPresenceLimiter = new InMemoryRateLimiter(2, 60 * 1000);
 
 export const redis: RedisClient = hasUpstash
   ? new Redis({
@@ -163,3 +164,15 @@ export const apiRatelimit: RatelimitClient = hasUpstash
       }),
     )
   : inMemoryApiLimiter;
+
+// Presence heartbeats (keyed by user id): 2 per minute. The dashboard beats every 60s.
+export const presenceHeartbeatRatelimit: RatelimitClient = hasUpstash
+  ? new UpstashRateLimiter(
+      new Ratelimit({
+        redis: redis as Redis,
+        limiter: Ratelimit.slidingWindow(2, "1 m"),
+        prefix: "rl:presence",
+        analytics: true,
+      }),
+    )
+  : inMemoryPresenceLimiter;

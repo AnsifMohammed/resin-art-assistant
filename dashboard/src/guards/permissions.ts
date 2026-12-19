@@ -20,7 +20,10 @@ export const ROLE_ROUTE_PATTERNS: Record<Role, RegExp[]> = {
     /^\/ig-comments(\/|$)/,
     /^\/knowledge-base(\/|$)/,
     /^\/users(\/|$)/,
+    /^\/login-activity(\/|$)/,
     /^\/teams(\/|$)/,
+    /^\/profile(\/|$)/,
+    /^\/change-password(\/|$)/,
   ],
   team_lead: [
     /^\/inbox(\/|$)/,
@@ -30,6 +33,8 @@ export const ROLE_ROUTE_PATTERNS: Record<Role, RegExp[]> = {
     /^\/tasks(\/|$)/,
     /^\/hr(\/|$)/,
     /^\/broadcast(\/|$)/,
+    /^\/profile(\/|$)/,
+    /^\/change-password(\/|$)/,
   ],
   employee: [
     /^\/inbox(\/|$)/,
@@ -37,6 +42,8 @@ export const ROLE_ROUTE_PATTERNS: Record<Role, RegExp[]> = {
     /^\/conversations\/[^/]+$/,
     /^\/tasks(\/|$)/,
     /^\/hr(\/|$)/,
+    /^\/profile(\/|$)/,
+    /^\/change-password(\/|$)/,
   ],
 };
 

@@ -68,7 +68,9 @@ export const hrRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         workDate,
         checkedIn: Boolean(record?.checkInAt),
         checkedOut: Boolean(record?.checkOutAt),
-        record: record ?? null,
+        record: record
+          ? { ...record, source: record.source ?? "manual", lateByMinutes: record.lateByMinutes ?? null }
+          : null,
       };
     },
   );
@@ -235,6 +237,8 @@ export const hrRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         records: rows.map((r) => ({
           ...r.record,
           totalHours: r.record.totalHours ? Number(r.record.totalHours) : null,
+          source: r.record.source ?? "manual",
+          lateByMinutes: r.record.lateByMinutes ?? null,
           userName: r.userName ?? "Team Member",
           userEmail: r.userEmail ?? "",
           userRole: r.userRole ?? "employee",

@@ -32,6 +32,45 @@ export default function HRPortal() {
   const records = attendanceQuery.data?.records ?? [];
   const sessions = loginHistoryQuery.data?.sessions ?? [];
 
+  const attendanceAction = (
+    !statusQuery.data?.checkedIn ? (
+      <button
+        type="button"
+        disabled={checkIn.isPending}
+        onClick={() =>
+          checkIn.mutate(undefined, {
+            onSuccess: () => toast.success("Checked in for today"),
+            onError: (e) => toast.error(e instanceof Error ? e.message : "Check-in failed"),
+          })
+        }
+        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-12 font-semibold text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
+      >
+        <LogIn className="w-3.5 h-3.5" />
+        Check In
+      </button>
+    ) : !statusQuery.data?.checkedOut ? (
+      <button
+        type="button"
+        disabled={checkOut.isPending}
+        onClick={() =>
+          checkOut.mutate(undefined, {
+            onSuccess: () => toast.success("Checked out for today"),
+            onError: (e) => toast.error(e instanceof Error ? e.message : "Check-out failed"),
+          })
+        }
+        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-12 font-semibold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-50"
+      >
+        <LogOut className="w-3.5 h-3.5" />
+        Check Out
+      </button>
+    ) : (
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-12 font-semibold text-emerald-600 dark:text-emerald-400">
+        <Clock className="w-3.5 h-3.5" />
+        Shift Completed
+      </span>
+    )
+  );
+
   const handleExportCSV = () => {
     const header = ["Date", "Employee", "Email", "Role", "Check In", "Check Out", "Hours", "Status"];
     const rows = records.map((r) => [
@@ -60,47 +99,15 @@ export default function HRPortal() {
     <div className="w-full flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-22 font-bold font-outfit text-text">HR Portal & Attendance</h1>
-          <p className="text-12 text-text-muted">Daily check-in roster, hours worked, and login audit trail</p>
+          <h1 className="text-22 font-bold font-outfit text-text">{isHR ? "HR Portal & Attendance" : "My Attendance"}</h1>
+          <p className="text-12 text-text-muted">
+            {isHR ? "Daily check-in roster, hours worked, and login audit trail" : "Your check-ins and hours worked"}
+          </p>
         </div>
 
+        {isHR && (
         <div className="flex items-center gap-2">
-          {!statusQuery.data?.checkedIn ? (
-            <button
-              type="button"
-              disabled={checkIn.isPending}
-              onClick={() =>
-                checkIn.mutate(undefined, {
-                  onSuccess: () => toast.success("Checked in for today"),
-                  onError: (e) => toast.error(e instanceof Error ? e.message : "Check-in failed"),
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-12 font-semibold text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Check In
-            </button>
-          ) : !statusQuery.data?.checkedOut ? (
-            <button
-              type="button"
-              disabled={checkOut.isPending}
-              onClick={() =>
-                checkOut.mutate(undefined, {
-                  onSuccess: () => toast.success("Checked out for today"),
-                  onError: (e) => toast.error(e instanceof Error ? e.message : "Check-out failed"),
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-12 font-semibold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-50"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Check Out
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-12 font-semibold text-emerald-600 dark:text-emerald-400">
-              <Clock className="w-3.5 h-3.5" />
-              Shift Completed
-            </span>
-          )}
+          {attendanceAction}
 
           <button
             type="button"
@@ -111,10 +118,37 @@ export default function HRPortal() {
             Export CSV
           </button>
         </div>
+        )}
       </div>
+
+      {!isHR && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+          <div>
+            <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">Today</p>
+            <p className="text-14 font-semibold text-text">{dayjs().format("dddd, DD MMM YYYY")}</p>
+            <p className="mt-0.5 text-12 text-text-muted">
+              {statusQuery.isPending
+                ? "Loading today's status…"
+                : !statusQuery.data?.checkedIn
+                  ? "Not checked in yet"
+                  : statusQuery.data.checkedOut
+                    ? `Shift completed${
+                        statusQuery.data.record?.totalHours != null ? ` · ${statusQuery.data.record.totalHours}h worked` : ""
+                      }`
+                    : `Checked in${
+                        statusQuery.data.record?.checkInAt
+                          ? ` at ${dayjs(statusQuery.data.record.checkInAt).format("hh:mm A")}`
+                          : ""
+                      } · currently working`}
+            </p>
+          </div>
+          {attendanceAction}
+        </div>
+      )}
 
       {/* Tabs + Date Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
+        {isHR ? (
         <div className="flex items-center rounded-lg border border-border bg-surface p-0.5 text-12 font-medium">
           <button
             type="button"
@@ -139,6 +173,9 @@ export default function HRPortal() {
             </button>
           )}
         </div>
+        ) : (
+          <p className="text-13 font-semibold text-text">Attendance history</p>
+        )}
 
         {tab === "attendance" && (
           <div className="flex items-center gap-2 text-12">
@@ -163,12 +200,12 @@ export default function HRPortal() {
       <div className="rounded-xl border border-border bg-surface overflow-hidden">
         {tab === "attendance" ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-12">
+            <table className={`w-full text-left text-12 ${isHR ? "" : "min-w-[480px] whitespace-nowrap"}`}>
               <thead className="bg-surface-muted/70 text-text-muted border-b border-border">
                 <tr>
                   <th className="px-4 py-2.5 font-semibold">Date</th>
-                  <th className="px-4 py-2.5 font-semibold">Employee</th>
-                  <th className="px-4 py-2.5 font-semibold">Role</th>
+                  {isHR && <th className="px-4 py-2.5 font-semibold">Employee</th>}
+                  {isHR && <th className="px-4 py-2.5 font-semibold">Role</th>}
                   <th className="px-4 py-2.5 font-semibold">Check In</th>
                   <th className="px-4 py-2.5 font-semibold">Check Out</th>
                   <th className="px-4 py-2.5 font-semibold">Hours</th>
@@ -178,7 +215,7 @@ export default function HRPortal() {
               <tbody className="divide-y divide-border/60">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-text-muted">
+                    <td colSpan={isHR ? 7 : 5} className="px-4 py-8 text-center text-text-muted">
                       No attendance records for this range.
                     </td>
                   </tr>
@@ -186,13 +223,17 @@ export default function HRPortal() {
                   records.map((r) => (
                     <tr key={r.id} className="hover:bg-surface-muted/40">
                       <td className="px-4 py-2.5 font-medium text-text">{r.workDate}</td>
-                      <td className="px-4 py-2.5">
-                        <p className="font-semibold text-text">{r.userName}</p>
-                        <p className="text-10 text-text-muted">{r.userEmail}</p>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <RoleBadge role={r.userRole ?? "employee"} />
-                      </td>
+                      {isHR && (
+                        <td className="px-4 py-2.5">
+                          <p className="font-semibold text-text">{r.userName}</p>
+                          <p className="text-10 text-text-muted">{r.userEmail}</p>
+                        </td>
+                      )}
+                      {isHR && (
+                        <td className="px-4 py-2.5">
+                          <RoleBadge role={r.userRole ?? "employee"} />
+                        </td>
+                      )}
                       <td className="px-4 py-2.5 tabular-nums text-text">
                         {r.checkInAt ? dayjs(r.checkInAt).format("hh:mm A") : "—"}
                       </td>
@@ -214,7 +255,11 @@ export default function HRPortal() {
                             }`}
                           >
                             {r.status.replace("_", " ")}
+                            {r.status === "late" && r.lateByMinutes ? ` by ${r.lateByMinutes} min` : ""}
                           </span>
+                        )}
+                        {r.source && (
+                          <span className="ml-1.5 text-10 text-text-muted">{r.source === "login" ? "Login" : "Manual"}</span>
                         )}
                       </td>
                     </tr>

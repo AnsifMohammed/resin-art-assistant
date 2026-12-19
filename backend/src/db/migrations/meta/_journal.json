@@ -141,6 +141,20 @@
       "when": 1797375192657,
       "tag": "0019_grey_red_wolf",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797675350583,
+      "tag": "0020_icy_junta",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797675892233,
+      "tag": "0021_legal_vector",
+      "breakpoints": true
     }
   ]
 }

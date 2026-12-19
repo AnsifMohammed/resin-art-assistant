@@ -18,6 +18,7 @@ import {
   Settings,
   X,
   LogOut,
+  Activity,
 } from "lucide-react";
 import { InstagramIcon } from "../shared/InstagramIcon.tsx";
 import { useAuth } from "../../context/AuthContext.tsx";
@@ -42,6 +43,7 @@ export function MobileBottomNav() {
     { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
     { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
     { to: "/users", label: "Users", icon: UserCheck },
+    { to: "/login-activity", label: "Login Activity", icon: Activity },
     { to: "/teams", label: "Teams", icon: UsersRound },
     { to: "/settings", label: "Settings", icon: Settings },
   ];

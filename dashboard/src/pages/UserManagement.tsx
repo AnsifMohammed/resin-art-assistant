@@ -8,14 +8,18 @@ import {
   Lock,
   Mail,
   AlertCircle,
+  Copy,
+  KeyRound,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useUsers, useCreateUser, useUpdateUser } from "../hooks/useUsers.ts";
+import { useUsers, useCreateUser, useUpdateUser, useResendCredentials } from "../hooks/useUsers.ts";
 import { useTeams } from "../hooks/useTeams.ts";
 import { useAuth } from "../hooks/useAuth.ts";
 import { Avatar } from "../components/shared/Avatar.tsx";
+import { UserPresenceDot } from "../components/presence/PresenceDot.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
+import { MfaBadge, ProfileCompletionBadge, UserSecurityActions } from "../components/admin/UserSecurityControls.tsx";
 import { EmptyState } from "../components/shared/EmptyState.tsx";
 import { formatRelative, humanize } from "../lib/format.ts";
 import { generatePassword } from "../lib/password.ts";
@@ -47,9 +51,16 @@ export default function UserManagement() {
   const teamsQuery = useTeams();
   const createUserMutation = useCreateUser();
   const updateUserMutation = useUpdateUser();
+  const resendCredentialsMutation = useResendCredentials();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [toDeactivate, setToDeactivate] = useState<StaffUser | null>(null);
+  const [credentialResult, setCredentialResult] = useState<{
+    name: string;
+    email: string;
+    temporaryPassword: string;
+    reason?: string | undefined;
+  } | null>(null);
 
   // Form states for Add Staff
   const [name, setName] = useState("");
@@ -151,9 +162,24 @@ export default function UserManagement() {
       {
         onSuccess: (res) => {
           setIsAddModalOpen(false);
-          toast.success(`${res.user.name} added`, {
-            description: `Staff account created for ${res.user.email}.`,
-          });
+          if (res.emailStatus?.sent) {
+            toast.success(`${res.user.name} added`, {
+              description: `Welcome email with login credentials sent to ${res.user.email}.`,
+            });
+          } else {
+            toast.warning(`${res.user.name} added (email not sent)`, {
+              description:
+                res.emailStatus?.reason === "resend_unconfigured"
+                  ? "RESEND_API_KEY is not configured — share the temporary password manually."
+                  : "Email delivery failed — share the temporary password manually.",
+            });
+            setCredentialResult({
+              name: res.user.name,
+              email: res.user.email,
+              temporaryPassword: password,
+              reason: res.emailStatus?.reason,
+            });
+          }
         },
         onError: (err) => {
           if (isApiError(err) && (err.status === 409 || err.code === "EMAIL_TAKEN")) {
@@ -164,6 +190,45 @@ export default function UserManagement() {
         },
       }
     );
+  };
+
+  const canResendFor = (staff: StaffUser) => {
+    if (!staff.active) return false;
+    if (currentUser?.role === "super_admin") return staff.role !== "super_admin";
+    if (currentUser?.role === "hr_manager") {
+      return staff.role === "employee" || staff.role === "team_lead";
+    }
+    return false;
+  };
+
+  const handleResendCredentials = (staff: StaffUser) => {
+    resendCredentialsMutation.mutate(staff.id, {
+      onSuccess: (res) => {
+        if (res.emailStatus.sent) {
+          toast.success(`Credentials sent to ${staff.email}`, {
+            description: "A new temporary password has been emailed. Password change will be required on next login.",
+          });
+        } else {
+          toast.warning("Credentials reset (email not sent)", {
+            description:
+              res.emailStatus.reason === "resend_unconfigured"
+                ? "RESEND_API_KEY is unset — copy and share the temporary password below."
+                : "Email delivery failed — copy and share the temporary password below.",
+          });
+          if (res.temporaryPassword) {
+            setCredentialResult({
+              name: staff.name,
+              email: staff.email,
+              temporaryPassword: res.temporaryPassword,
+              reason: res.emailStatus.reason,
+            });
+          }
+        }
+      },
+      onError: (err) => {
+        toast.error("Couldn't resend credentials", { description: err.message });
+      },
+    });
   };
 
   return (
@@ -292,6 +357,7 @@ export default function UserManagement() {
                     <th className="px-4 py-3">Email Address</th>
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Last Login</th>
+                    <th className="px-4 py-3">Profile &amp; Security</th>
                     <th className="px-4 py-3 text-right">Active Status</th>
                   </tr>
                 </thead>
@@ -307,6 +373,7 @@ export default function UserManagement() {
                           <span className="font-semibold text-text text-sm">
                             {staff.name}
                           </span>
+                          <UserPresenceDot userId={staff.id} />
                         </div>
                       </td>
                       <td className="px-4 py-3 text-text-muted text-sm">
@@ -330,6 +397,28 @@ export default function UserManagement() {
                       </td>
                       <td className="px-4 py-3 text-text-muted text-sm tabular-nums">
                         {staff.lastLoginAt ? formatRelative(staff.lastLoginAt) : "Never"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <ProfileCompletionBadge value={staff.profileCompletion} />
+                          <MfaBadge user={staff} />
+                          <UserSecurityActions user={staff} />
+                          {canResendFor(staff) && (
+                            <button
+                              type="button"
+                              onClick={() => handleResendCredentials(staff)}
+                              disabled={
+                                resendCredentialsMutation.isPending &&
+                                resendCredentialsMutation.variables === staff.id
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-text hover:bg-surface cursor-pointer disabled:opacity-50"
+                              title="Generate new temporary password and send login credentials"
+                            >
+                              <KeyRound className="w-3 h-3 text-primary" />
+                              <span>Resend credentials</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-2 justify-end">
@@ -375,13 +464,40 @@ export default function UserManagement() {
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar name={staff.name} size="md" />
                       <div className="min-w-0">
-                        <p className="font-semibold text-text text-sm truncate">{staff.name}</p>
+                        <p className="flex items-center gap-1.5 font-semibold text-text text-sm">
+                          <span className="truncate">{staff.name}</span>
+                          <UserPresenceDot userId={staff.id} />
+                        </p>
                         <p className="text-xs text-text-muted truncate">{staff.email}</p>
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20 shrink-0">
                       {humanize(staff.role)}
                     </span>
+                  </div>
+
+                  <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ProfileCompletionBadge value={staff.profileCompletion} />
+                      <MfaBadge user={staff} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <UserSecurityActions user={staff} />
+                      {canResendFor(staff) && (
+                        <button
+                          type="button"
+                          onClick={() => handleResendCredentials(staff)}
+                          disabled={
+                            resendCredentialsMutation.isPending &&
+                            resendCredentialsMutation.variables === staff.id
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-text hover:bg-surface cursor-pointer disabled:opacity-50"
+                        >
+                          <KeyRound className="w-3 h-3 text-primary" />
+                          <span>Resend</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-border flex items-center justify-between text-xs text-text-muted">
@@ -509,15 +625,12 @@ export default function UserManagement() {
                   onChange={(e) =>
                     setSelectedRole(e.target.value as "hr_manager" | "team_lead" | "employee")
                   }
-                  disabled={currentUser?.role === "hr_manager"}
-                  className="w-full px-3 py-2 text-sm rounded-lg bg-surface-muted border border-border text-text focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-70"
+                  className="w-full px-3 py-2 text-sm rounded-lg bg-surface-muted border border-border text-text focus:outline-none focus:ring-2 focus:ring-primary/40"
                 >
                   <option value="employee">Employee</option>
+                  <option value="team_lead">Team Lead</option>
                   {currentUser?.role === "super_admin" && (
-                    <>
-                      <option value="team_lead">Team Lead</option>
-                      <option value="hr_manager">HR Manager</option>
-                    </>
+                    <option value="hr_manager">HR Manager</option>
                   )}
                 </select>
               </div>
@@ -657,6 +770,72 @@ export default function UserManagement() {
         confirmLabel="Deactivate"
         tone="danger"
       />
+
+      {/* ─── Temporary Credentials Modal (when RESEND_API_KEY is unset) ──────── */}
+      {credentialResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
+          <div
+            className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl border border-border space-y-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-display font-bold text-lg text-text">Share Login Credentials</h3>
+                <p className="text-xs text-text-muted mt-0.5">
+                  {credentialResult.reason === "resend_unconfigured"
+                    ? "Email sending is disabled (RESEND_API_KEY unset). Share these details manually:"
+                    : "Email delivery failed. Share these details manually:"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCredentialResult(null)}
+                className="p-1 rounded-lg text-text-muted hover:text-text hover:bg-surface-muted cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface-muted p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-text-muted">User:</span>
+                <span className="font-semibold text-text">{credentialResult.name}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-text-muted">Email:</span>
+                <span className="font-mono text-text">{credentialResult.email}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-text-muted">Temporary Password:</span>
+                <span className="font-mono font-bold text-primary-text">{credentialResult.temporaryPassword}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = `Knowvya Login\nEmail: ${credentialResult.email}\nTemporary Password: ${credentialResult.temporaryPassword}`;
+                  void navigator.clipboard.writeText(text);
+                  toast.success("Credentials copied to clipboard");
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-surface text-xs font-semibold text-text hover:bg-surface-muted cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Credentials</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCredentialResult(null)}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

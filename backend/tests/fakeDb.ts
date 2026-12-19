@@ -202,5 +202,5 @@ export const fakeDb: any = {
 };
 
 export function fakeDbModule() {
-  return { db: fakeDb, schema: {}, sql: { end: () => Promise.resolve(), notify: () => Promise.resolve() } };
+  return { db: fakeDb, dbSsl: undefined, schema: {}, sql: { end: () => Promise.resolve(), notify: () => Promise.resolve() } };
 }

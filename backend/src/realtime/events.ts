@@ -8,6 +8,7 @@ import type {
   IgCommentNewPayload,
   IgCommentUpdatedPayload,
   MessageRow,
+  PresenceChangedPayload,
   SettingsUpdatedPayload,
   TaskRealtimePayload,
 } from "./websocket.ts";
@@ -88,6 +89,15 @@ export function emitTaskUpdated(businessId: string, payload: TaskRealtimePayload
 
 export function emitTaskMoved(businessId: string, payload: TaskRealtimePayload): void {
   publish({ kind: "task:moved", businessId, payload });
+}
+
+/**
+ * A user's presence status changed. HR+ get every change; team leads get changes of
+ * members of the teams they lead (`teamIds` = the user's teams) and of themselves;
+ * employees get nothing.
+ */
+export function emitPresenceChanged(businessId: string, payload: PresenceChangedPayload, teamIds: string[] = []): void {
+  publish({ kind: "presence:changed", businessId, payload, teamIds });
 }
 
 /** Close a user's sockets on every API process (deactivation). */

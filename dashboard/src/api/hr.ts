@@ -11,6 +11,10 @@ export interface AttendanceRecord {
   status: "present" | "late" | "half_day" | "absent";
   breakMinutes: number;
   notes: string | null;
+  /** How the record was created: from the first sign-in of the day, or entered manually. */
+  source?: "login" | "manual" | null;
+  /** Minutes after the late cut-off (login-sourced late records). */
+  lateByMinutes?: number | null;
   userName?: string;
   userEmail?: string;
   userRole?: string;

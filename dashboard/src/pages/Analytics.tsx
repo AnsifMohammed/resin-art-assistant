@@ -30,6 +30,7 @@ import { MainChartCard, type DailyMessageItem } from "../components/analytics/Ma
 import { AiHealthCard, type EscalationReasonStat } from "../components/analytics/AiHealthCard.tsx";
 import { RecentActivityCard } from "../components/analytics/RecentActivityCard.tsx";
 import { AnalyticsSkeleton } from "../components/analytics/AnalyticsSkeleton.tsx";
+import { WorkforceLiveCard, workforceAttention } from "../components/analytics/WorkforceLiveCard.tsx";
 
 // ─── Date Ranges ─────────────────────────────────────────────────────────────
 
@@ -203,6 +204,7 @@ export default function Analytics() {
   const leadPipeline = useMemo(() => data?.leadPipeline ?? [], [data?.leadPipeline]);
   const workforce = data?.workforce ?? null;
   const taskSummary = data?.taskSummary ?? null;
+  const workforceLive = data?.workforceLive;
   const messagesTotal = data?.messages ? data.messages.total : null;
   const uniquePeople = data?.messages?.uniquePeople ?? data?.uniquePeople ?? (data?.byPerson ? data.byPerson.length : null);
   const peopleMessagedValue = data?.peopleSummary?.messaged ?? uniquePeople;
@@ -324,6 +326,28 @@ export default function Analytics() {
           ]
         : []),
       [],
+      ...(workforceLive
+        ? [
+            ["Workforce Live", "Metric", "Value"],
+            ["", "Online", workforceLive.presence.online],
+            ["", "Idle", workforceLive.presence.idle],
+            ["", "Offline", workforceLive.presence.offline],
+            ["", "Present Today", workforceLive.attendanceToday.present],
+            ["", "Late Today", workforceLive.attendanceToday.late],
+            ["", "Absent Today", workforceLive.attendanceToday.absent],
+            ["", "Attendance Rate", `${Math.round(workforceLive.attendanceToday.attendanceRate <= 1 ? workforceLive.attendanceToday.attendanceRate * 100 : workforceLive.attendanceToday.attendanceRate)}%`],
+            ["", "Avg First Login", workforceLive.avgFirstLoginTime ?? ""],
+            ["", "Profile Completion Avg", `${Math.round(workforceLive.profileCompletionAvg)}%`],
+            ["", "2FA Enabled", `${workforceLive.mfaAdoption.enabled}/${workforceLive.mfaAdoption.total} (${Math.round(workforceLive.mfaAdoption.percent)}%)`],
+            ["", "Failed Logins 24h", workforceLive.failedLogins24h],
+            ["", "Attention", workforceAttention(workforceLive).join("; ")],
+            ["Late Trend (7d)", "Present", "Late"],
+            ...workforceLive.lateTrend.map((d) => [d.date, d.present, d.late]),
+            ["Most Late", "Name", "Late Count"],
+            ...workforceLive.topLate.map((t) => ["", t.name, t.lateCount]),
+            [],
+          ]
+        : []),
       ["Tasks", "Metric", "Value"],
       ...(taskSummary
         ? [
@@ -610,56 +634,7 @@ export default function Analytics() {
       {/* ─── Row 3: 2 Cards (64% Workforce & Tasks, 36% Recent Activity) ─────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col h-[400px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <div className="rounded-2xl border border-border bg-surface p-4 flex flex-col flex-1 min-h-0 overflow-y-auto">
-            <h3 className="text-13 font-bold font-outfit text-text mb-3">Workforce &amp; Tasks</h3>
-
-            {/* Workforce Status */}
-            {workforce && (
-              <div className="grid grid-cols-3 gap-2 mb-4">
-                <div className="text-center p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-                  <p className="text-20 font-bold font-outfit text-emerald-600 dark:text-emerald-400">{workforce.checkedIn}</p>
-                  <p className="text-11 text-text-muted font-medium">Checked In</p>
-                </div>
-                <div className="text-center p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                  <p className="text-20 font-bold font-outfit text-amber-600 dark:text-amber-400">{workforce.checkedOut}</p>
-                  <p className="text-11 text-text-muted font-medium">Checked Out</p>
-                </div>
-                <div className="text-center p-3 rounded-xl bg-zinc-500/10 border border-zinc-500/20">
-                  <p className="text-20 font-bold font-outfit text-zinc-600 dark:text-zinc-400">{workforce.absent}</p>
-                  <p className="text-11 text-text-muted font-medium">Absent</p>
-                </div>
-              </div>
-            )}
-
-            {/* Task Summary */}
-            {taskSummary && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-12">
-                  <span className="text-text-muted">Total Tasks</span>
-                  <span className="font-bold text-text">{taskSummary.total}</span>
-                </div>
-                <div className="flex items-center justify-between text-12">
-                  <span className="text-text-muted">Completed</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{taskSummary.completed}</span>
-                </div>
-                <div className="flex items-center justify-between text-12">
-                  <span className="text-text-muted">Overdue</span>
-                  <span className="font-bold text-red-500">{taskSummary.overdue}</span>
-                </div>
-                <div className="mt-2 h-2 rounded-full bg-surface-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all"
-                    style={{ width: `${taskSummary.completionRate}%` }}
-                  />
-                </div>
-                <p className="text-11 text-text-muted text-center">{taskSummary.completionRate}% completion rate</p>
-              </div>
-            )}
-
-            {!workforce && !taskSummary && (
-              <p className="text-12 text-text-muted text-center py-6">No workforce data available</p>
-            )}
-          </div>
+          <WorkforceLiveCard live={workforceLive} workforce={workforce} taskSummary={taskSummary} />
         </div>
 
         <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">

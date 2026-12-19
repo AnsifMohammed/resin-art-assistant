@@ -6,9 +6,10 @@ import { isApiError } from "../api/client.ts";
 import { useAuth } from "../context/AuthContext.tsx";
 import { useTheme } from "../context/ThemeContext.tsx";
 import { canVisit, roleHome } from "../guards/roleHome.ts";
-import type { Role } from "../types/index.ts";
+import type { AuthUser, Role } from "../types/index.ts";
 import { ResinSpinner } from "../components/shared/Loaders.tsx";
 import { SabaLogo } from "../components/shared/SabaLogo.tsx";
+import { MfaChallenge } from "../components/auth/MfaChallenge.tsx";
 
 interface DemoAccount {
   role: Role;
@@ -48,9 +49,11 @@ function loginErrorMessage(err: unknown): string {
   return err.message || "Something went wrong. Please try again.";
 }
 
-function destinationFor(role: Role, from: Location | undefined): string {
-  if (from && canVisit(role, from.pathname)) return `${from.pathname}${from.search}${from.hash}`;
-  return roleHome(role);
+function destinationFor(user: Pick<AuthUser, "role" | "mustSetupMfa">, from: Location | undefined): string {
+  // UX only: the server enforces real access. 2FA enrolment comes first when HR requires it.
+  if (user.mustSetupMfa) return "/security-setup";
+  if (from && canVisit(user.role, from.pathname)) return `${from.pathname}${from.search}${from.hash}`;
+  return roleHome(user.role);
 }
 
 export default function Login() {
@@ -66,13 +69,15 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [shake, setShake] = useState(false);
+  /** Set when the password step answered { mfaRequired: true }: show the 6-digit code step. */
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Sign in · Knowvya";
   }, []);
 
   if (status === "authenticated" && user) {
-    return <Navigate to={destinationFor(user.role, from)} replace />;
+    return <Navigate to={destinationFor(user, from)} replace />;
   }
 
   function triggerShake(msg: string) {
@@ -93,15 +98,23 @@ export default function Login() {
     setLoading(true);
     try {
       // Role comes only from the backend response (and the JWT it signs).
-      const signedIn = await login(email, password);
-      toast.success(
-        `Signed in as ${signedIn.name} (${signedIn.role.replace("_", " ")})`
-      );
-      navigate(destinationFor(signedIn.role, from), { replace: true });
+      const outcome = await login(email, password);
+      if (outcome.kind === "mfa") {
+        setChallengeToken(outcome.challengeToken);
+        setPassword("");
+        setLoading(false);
+        return;
+      }
+      finishSignIn(outcome.user);
     } catch (err) {
       setLoading(false);
       triggerShake(loginErrorMessage(err));
     }
+  }
+
+  function finishSignIn(signedIn: AuthUser) {
+    toast.success(`Signed in as ${signedIn.name} (${signedIn.role.replace("_", " ")})`);
+    navigate(destinationFor(signedIn, from), { replace: true });
   }
 
   function prefill(account: DemoAccount) {
@@ -183,6 +196,17 @@ export default function Login() {
             </span>
           </div>
 
+          {challengeToken ? (
+            <MfaChallenge
+              challengeToken={challengeToken}
+              onBack={() => {
+                setChallengeToken(null);
+                setError(null);
+              }}
+              onVerified={finishSignIn}
+            />
+          ) : (
+          <>
           {/* 2. Header Title & Subtitle */}
           <div className="animate-rise-fade" style={{ animationDelay: "40ms" }}>
             <h1 className="font-['Outfit',sans-serif] text-[26px] sm:text-[30px] md:text-[32px] font-semibold text-stone-900 dark:text-[#F1F5F9] tracking-tight leading-tight">
@@ -290,9 +314,11 @@ export default function Login() {
               Contact your administrator to reset it.
             </p>
           </div>
+          </>
+          )}
 
           {/* 5. Demo Chips (dev or when VITE_ENABLE_DEMO_LOGINS is enabled) */}
-          {SHOW_DEMO_LOGINS && DEMO_ACCOUNTS.length > 0 && (
+          {!challengeToken && SHOW_DEMO_LOGINS && DEMO_ACCOUNTS.length > 0 && (
             <div
               className="pt-3 sm:pt-4 border-t border-stone-200 dark:border-[rgba(255,255,255,0.08)] animate-rise-fade"
               style={{ animationDelay: "160ms" }}

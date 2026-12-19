@@ -18,12 +18,14 @@ import {
   Info,
   RefreshCw,
   Users,
+  Activity,
 } from "lucide-react";
 import { toast } from "sonner";
 import { THEME_PRESETS, useTheme, type CustomThemeColors } from "../context/ThemeContext.tsx";
 import { InstagramIcon } from "../components/shared/InstagramIcon.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
 import { StaffPerformanceCard } from "../components/analytics/StaffPerformanceCard.tsx";
+import { AttendanceRulesCard, PresenceSettingsCard } from "../components/settings/WorkforceSettings.tsx";
 import { usePause, useSettings, useUpdateSettings } from "../hooks/useSettings.ts";
 import { useAnalytics } from "../hooks/useAnalytics.ts";
 import { ApiError } from "../api/client.ts";
@@ -49,6 +51,7 @@ type SettingsSection =
   | "window"
   | "stats"
   | "team"
+  | "workforce"
   | "appearance";
 
 // ─── Form state (business hours, away message, window alerts) ─────────────────
@@ -296,14 +299,14 @@ export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get("tab") as SettingsSection | null;
   const [activeSection, setActiveSection] = useState<SettingsSection>(
-    initialTab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "appearance"].includes(initialTab)
+    initialTab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "workforce", "appearance"].includes(initialTab)
       ? initialTab
       : "automation",
   );
 
   useEffect(() => {
     const tab = searchParams.get("tab") as SettingsSection | null;
-    if (tab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "appearance"].includes(tab)) {
+    if (tab && ["automation", "whatsapp", "instagram", "hours", "window", "stats", "team", "workforce", "appearance"].includes(tab)) {
       setActiveSection(tab);
     }
   }, [searchParams]);
@@ -501,6 +504,7 @@ export default function Settings() {
             { id: "window", label: "24h Window Alerts", icon: Bell },
             { id: "stats", label: "Message Statistics", icon: BarChart3 },
             { id: "team", label: "Team Performance", icon: Users },
+            { id: "workforce", label: "Attendance & Presence", icon: Activity },
             { id: "appearance", label: "Appearance & Theme", icon: Palette },
           ].map((item) => {
             const Icon = item.icon;
@@ -861,6 +865,14 @@ export default function Settings() {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Section: Attendance rules + Presence (HR+ endpoints) */}
+          {activeSection === "workforce" && (
+            <div className="space-y-6">
+              <AttendanceRulesCard />
+              <PresenceSettingsCard />
             </div>
           )}
 

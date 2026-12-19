@@ -9,6 +9,8 @@ export interface JwtPayload {
   businessId: string;
   role: UserRole;
   name: string;
+  /** Set only on special-purpose tokens (e.g. "mfa" challenges); session tokens never carry it. */
+  purpose?: string;
 }
 
 declare module "@fastify/jwt" {
@@ -33,6 +35,11 @@ export async function authenticate(request: FastifyRequest, _reply: FastifyReply
   try {
     payload = await request.jwtVerify<JwtPayload>();
   } catch (_err) {
+    throw new AppError(401, "Invalid or expired token", "UNAUTHORIZED");
+  }
+
+  // Special-purpose tokens (e.g. 2FA challenge tokens) are never sessions.
+  if ((payload as { purpose?: unknown }).purpose !== undefined) {
     throw new AppError(401, "Invalid or expired token", "UNAUTHORIZED");
   }
 

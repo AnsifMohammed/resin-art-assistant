@@ -22,6 +22,7 @@ import { usePageTitle } from "../components/layout/PageTitle.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import { SlideOver } from "../components/shared/SlideOver.tsx";
 import { Avatar } from "../components/shared/Avatar.tsx";
+import { UserPresenceDot } from "../components/presence/PresenceDot.tsx";
 import { humanize } from "../lib/format.ts";
 import type { TeamItem } from "../api/teams.ts";
 
@@ -389,7 +390,10 @@ export default function Teams() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Avatar name={m.name} size="sm" />
                       <div className="min-w-0">
-                        <p className="text-13 font-semibold text-text truncate">{m.name}</p>
+                        <p className="flex items-center gap-1.5 text-13 font-semibold text-text">
+                          <span className="truncate">{m.name}</span>
+                          <UserPresenceDot userId={m.userId} />
+                        </p>
                         <p className="text-11 text-text-muted truncate">
                           {humanize(m.role)}
                           {m.userId === currentTeam.leadUserId ? " · Team Lead" : ""}

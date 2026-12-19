@@ -9,6 +9,7 @@ import { TopBar } from "./TopBar.tsx";
 import { MobileBottomNav } from "./MobileBottomNav.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { PageTitleProvider } from "./PageTitle.tsx";
+import { usePresence } from "../../hooks/usePresence.ts";
 
 /** Admin-only automation pause state (GET /settings) shared by the TopBar pill, banner and command palette. */
 export interface AutomationControl {
@@ -25,7 +26,6 @@ function isFullHeightRoute(pathname: string): boolean {
     pathname === "/inbox" ||
     pathname === "/escalations" ||
     pathname === "/broadcast" ||
-    pathname === "/knowledge-base" ||
     pathname === "/audit-log" ||
     pathname.startsWith("/conversations/") ||
     pathname === "/orders" ||
@@ -39,6 +39,8 @@ function isFullHeightRoute(pathname: string): boolean {
 export function AppShell() {
   const { isAdmin } = useAuth();
   const location = useLocation();
+  // Heartbeat + offline reporting for presence (one boolean only; see hooks/usePresence.ts).
+  usePresence();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [confirmAiOpen, setConfirmAiOpen] = useState(false);
 

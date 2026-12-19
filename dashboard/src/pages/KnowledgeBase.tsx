@@ -97,8 +97,8 @@ function normalizeKb(raw: unknown): KnowledgeBaseData {
     faqs,
     policies: normalizedPolicies,
     tone_examples: toneExamples,
-    escalate_always: arr<string>(r.escalate_always).length
-      ? arr<string>(r.escalate_always)
+    escalate_always: Array.isArray(r.escalate_always)
+      ? arr<unknown>(r.escalate_always).map((s) => str(s)).filter(Boolean)
       : ["salary negotiation", "visa", "work permit", "legal", "complaint", "harassment", "fraud"],
   } as KnowledgeBaseData;
 }
@@ -215,7 +215,8 @@ export default function KnowledgeBase() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const openingsCount = Math.max(0, parseInt(jobForm.openings || "1", 10) || 1);
+    const parsedOpenings = Number.parseInt(jobForm.openings, 10);
+    const openingsCount = Number.isFinite(parsedOpenings) ? Math.max(0, parsedOpenings) : 1;
 
     const nextList = [...(draft.job_openings ?? [])];
     const existing = typeof editingJobIdx === "number" ? nextList[editingJobIdx] : undefined;

@@ -33,7 +33,15 @@ vi.mock("../src/db/index.ts", () => {
           },
         }),
       }),
+      // login_events / login history / attendance writes (best-effort, ignored here)
+      insert: () => ({
+        values: () => ({
+          onConflictDoNothing: () => ({ returning: () => Promise.resolve([]) }),
+          then: (res: (v: unknown) => unknown) => Promise.resolve([]).then(res),
+        }),
+      }),
     },
+    dbSsl: undefined,
     schema: {},
     sql: { end: vi.fn() },
   };
@@ -56,7 +64,7 @@ beforeAll(async () => {
   clearUserStatusCache = (await import("../src/lib/userStatus.ts")).clearUserStatusCache;
   app = await buildServer();
   await app.ready();
-});
+}, 60_000); // buildServer imports every route; slow under a parallel run
 
 beforeEach(() => {
   inMemoryLoginLimiter.reset();
@@ -141,6 +149,9 @@ describe("POST /auth/login", () => {
       email: "asha@asharesins.com",
       role: "admin",
       businessId: "biz-asha",
+      mfaEnabled: false,
+      mustSetupMfa: false,
+      profileCompleted: false,
     });
     expect(updatedLastLogin).toBe(true);
   });
@@ -201,6 +212,9 @@ describe("GET /auth/me", () => {
       role: "admin",
       name: "Asha",
       email: "asha@asharesins.com",
+      mfaEnabled: false,
+      mustSetupMfa: false,
+      profileCompleted: false,
     });
   });
 
