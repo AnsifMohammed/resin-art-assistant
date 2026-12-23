@@ -86,6 +86,20 @@ export const igCommentActionEnum = pgEnum("ig_comment_action", [
   "pending", "replied_public", "dm_sent", "replied_both", "skipped", "dismissed", "needs_attention", "failed"
 ]);
 
+export const ledgerEntryTypeEnum = pgEnum("ledger_entry_type", ["income", "expense"]);
+
+export const ledgerPaymentMethodEnum = pgEnum("ledger_payment_method", [
+  "cash", "upi", "bank_transfer", "card", "other"
+]);
+
+export const ledgerStatusEnum = pgEnum("ledger_status", ["paid", "pending", "cancelled"]);
+
+export const customFieldTypeEnum = pgEnum("custom_field_type", [
+  "text", "number", "date", "select", "boolean"
+]);
+
+export const customFieldScopeEnum = pgEnum("custom_field_scope", ["all", "income", "expense"]);
+
 // ─── Tables ───────────────────────────────────────────────────────────────────
 
 // One row per business (SaaS-ready)
@@ -545,5 +559,69 @@ export const igComments = pgTable("ig_comments", {
   index("ig_comments_business_action_created_idx").on(t.businessId, t.action, t.createdAt),
   index("ig_comments_business_media_idx").on(t.businessId, t.mediaId),
   index("ig_comments_business_commenter_media_idx").on(t.businessId, t.commenterIgId, t.mediaId),
+]);
+
+// ─── Admin Expenses & Ledger ──────────────────────────────────────────────────
+
+// Admin-managed categories (income: Sales, etc.; expense: Purchases, Rent, etc.)
+export const expenseCategories = pgTable("expense_categories", {
+  id: id(),
+  businessId: businessId(),
+  name: text("name").notNull(),
+  type: ledgerEntryTypeEnum("type").notNull(),
+  color: text("color").notNull().default("#64748B"),
+  isDefault: boolean("is_default").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(100),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("expense_categories_business_type_idx").on(t.businessId, t.type, t.active),
+]);
+
+// Admin-defined dynamic custom fields attached to ledger entries
+export const expenseFieldDefinitions = pgTable("expense_field_definitions", {
+  id: id(),
+  businessId: businessId(),
+  key: text("key").notNull(),
+  label: text("label").notNull(),
+  fieldType: customFieldTypeEnum("field_type").notNull().default("text"),
+  appliesTo: customFieldScopeEnum("applies_to").notNull().default("all"),
+  options: jsonb("options").$type<string[]>().notNull().default([]),
+  required: boolean("required").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(100),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("expense_field_defs_business_key_idx").on(t.businessId, t.key),
+  index("expense_field_defs_business_active_idx").on(t.businessId, t.active),
+]);
+
+// Main ledger entries (sales, purchases, rent, utilities, salaries, other expenses)
+export const expenseEntries = pgTable("expense_entries", {
+  id: id(),
+  businessId: businessId(),
+  type: ledgerEntryTypeEnum("type").notNull(),
+  categoryId: text("category_id").notNull().references(() => expenseCategories.id),
+  title: text("title").notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  entryDate: date("entry_date").notNull(),
+  paymentMethod: ledgerPaymentMethodEnum("payment_method").notNull().default("upi"),
+  status: ledgerStatusEnum("status").notNull().default("paid"),
+  partyName: text("party_name"),
+  referenceNo: text("reference_no"),
+  notes: text("notes"),
+  receiptUrl: text("receipt_url"),
+  customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
+  sourcePaymentId: text("source_payment_id"),
+  createdByUserId: text("created_by_user_id"),
+  updatedByUserId: text("updated_by_user_id"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("expense_entries_business_date_idx").on(t.businessId, t.entryDate),
+  index("expense_entries_business_type_status_idx").on(t.businessId, t.type, t.status),
+  index("expense_entries_business_category_idx").on(t.businessId, t.categoryId),
 ]);
 

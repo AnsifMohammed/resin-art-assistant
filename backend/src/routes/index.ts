@@ -6,6 +6,7 @@ import { broadcastRoutes } from "./broadcasts.ts";
 import { conversationRoutes } from "./conversations.ts";
 import { customerRoutes } from "./customers.ts";
 import { escalationRoutes } from "./escalations.ts";
+import { expenseRoutes } from "./expenses.ts";
 import { healthRoutes } from "./health.ts";
 import { igCommentsRoutes } from "./ig-comments.ts";
 import { legalRoutes } from "./legal.ts";
@@ -44,6 +45,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(knowledgeBaseRoutes);
   await app.register(productRoutes);
   await app.register(paymentRoutes);
+  await app.register(expenseRoutes);
   await app.register(analyticsRoutes);
   await app.register(auditLogRoutes);
   await app.register(igCommentsRoutes);

@@ -127,6 +127,13 @@
       "when": 1798020186039,
       "tag": "0017_lovely_miracleman",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798020186040,
+      "tag": "0018_steep_tarantula",
+      "breakpoints": true
     }
   ]
 }
