@@ -1,9 +1,33 @@
-import type { LoginRequest, LoginResponse, MeResponse, OkResponse } from "../types/index.ts";
+import type {
+  LoginRequest,
+  LoginResponse,
+  MeResponse,
+  MfaSetupConfirmResponse,
+  MfaSetupStartResponse,
+  MfaVerifyResponse,
+  OkResponse,
+} from "../types/index.ts";
 import { api } from "./client.ts";
 
 /** POST /auth/login — anonymous: a 401 here means bad credentials, not an expired session. */
 export const login = (body: LoginRequest) =>
   api.post<LoginResponse>("/auth/login", body, { anonymous: true });
+
+/** POST /auth/mfa/setup/start — anonymous (guarded by short-lived challengeToken). */
+export const startMfaSetup = (challengeToken: string) =>
+  api.post<MfaSetupStartResponse>("/auth/mfa/setup/start", { challengeToken }, { anonymous: true });
+
+/** POST /auth/mfa/setup/confirm — verify 6-digit code, activate 2FA, return JWT + recovery codes. */
+export const confirmMfaSetup = (challengeToken: string, code: string) =>
+  api.post<MfaSetupConfirmResponse>("/auth/mfa/setup/confirm", { challengeToken, code }, { anonymous: true });
+
+/** POST /auth/mfa/verify — verify 6-digit TOTP or backup recovery code, return JWT. */
+export const verifyMfa = (challengeToken: string, code: string) =>
+  api.post<MfaVerifyResponse>("/auth/mfa/verify", { challengeToken, code }, { anonymous: true });
+
+/** POST /auth/mfa/recovery-codes/regenerate — authenticated, requires current 6-digit TOTP code. */
+export const regenerateRecoveryCodes = (code: string) =>
+  api.post<{ recoveryCodes: string[] }>("/auth/mfa/recovery-codes/regenerate", { code });
 
 /** GET /auth/me */
 export const me = (signal?: AbortSignal) => api.get<MeResponse>("/auth/me", undefined, signal);

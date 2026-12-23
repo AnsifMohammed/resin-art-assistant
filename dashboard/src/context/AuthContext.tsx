@@ -19,7 +19,11 @@ export interface AuthContextValue {
   role: Role | null;
   isAdmin: boolean;
   /** Throws ApiError on failure (401 invalid credentials, 403 deactivated, 429 rate limited). */
-  login: (email: string, password: string) => Promise<AuthUser>;
+  login: (email: string, password: string) => Promise<
+    | { mfaRequired: true; mfaSetupRequired: boolean; challengeToken: string; user: AuthUser }
+    | { mfaRequired: false; user: AuthUser }
+  >;
+  completeSession: (token: string, nextUser: AuthUser) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
 
@@ -143,18 +147,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) Sentry.setUser({ id: user.id, role: user.role } as Sentry.User);
   }, [user]);
 
+  const completeSession = useCallback(
+    async (token: string, nextUser: AuthUser) => {
+      queryClient.clear();
+      await purgeDeviceState();
+      setToken(token);
+      setUser(nextUser);
+      setStatus("authenticated");
+      return nextUser;
+    },
+    [queryClient],
+  );
+
   const login = useCallback(
     async (email: string, password: string) => {
       const res = await authApi.login({ email: email.trim().toLowerCase(), password });
-      // Fresh start: nothing from a previous session may be shown to this user.
-      queryClient.clear();
-      await purgeDeviceState();
-      setToken(res.token);
-      setUser(res.user);
-      setStatus("authenticated");
-      return res.user;
+      if (res.mfaRequired && res.challengeToken) {
+        return {
+          mfaRequired: true as const,
+          mfaSetupRequired: Boolean(res.mfaSetupRequired),
+          challengeToken: res.challengeToken,
+          user: res.user,
+        };
+      }
+      if (!res.token) {
+        throw new Error("Missing authentication token");
+      }
+      await completeSession(res.token, res.user);
+      return { mfaRequired: false as const, user: res.user };
     },
-    [queryClient],
+    [completeSession],
   );
 
   const logout = useCallback(async () => {
@@ -174,9 +196,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: user?.role ?? null,
       isAdmin: user?.role === "admin",
       login,
+      completeSession,
       logout,
     }),
-    [status, user, login, logout],
+    [status, user, login, completeSession, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "id": "985fb3db-6807-4e99-bd65-fb68c0b7bb45",
+=======
+  "id": "972ea291-7b56-4da2-8335-50a901d27789",
+>>>>>>> main
   "prevId": "c4d8ee63-7bcc-4c61-947e-732eb7cd150e",
   "version": "7",
   "dialect": "postgresql",
@@ -1210,6 +1214,7 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+<<<<<<< HEAD
     "public.expense_categories": {
       "name": "expense_categories",
       "schema": "",
@@ -1675,6 +1680,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+=======
+>>>>>>> main
     "public.ig_comment_rules": {
       "name": "ig_comment_rules",
       "schema": "",
@@ -3358,6 +3365,35 @@
           "notNull": true,
           "default": true
         },
+<<<<<<< HEAD
+=======
+        "mfa_enabled": {
+          "name": "mfa_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "mfa_secret_encrypted": {
+          "name": "mfa_secret_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mfa_recovery_codes": {
+          "name": "mfa_recovery_codes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "mfa_enabled_at": {
+          "name": "mfa_enabled_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+>>>>>>> main
         "last_login_at": {
           "name": "last_login_at",
           "type": "timestamp",
@@ -3475,6 +3511,7 @@
         "follow_up"
       ]
     },
+<<<<<<< HEAD
     "public.custom_field_scope": {
       "name": "custom_field_scope",
       "schema": "public",
@@ -3495,6 +3532,8 @@
         "boolean"
       ]
     },
+=======
+>>>>>>> main
     "public.delivery_status": {
       "name": "delivery_status",
       "schema": "public",
@@ -3570,6 +3609,7 @@
         "both"
       ]
     },
+<<<<<<< HEAD
     "public.ledger_entry_type": {
       "name": "ledger_entry_type",
       "schema": "public",
@@ -3598,6 +3638,8 @@
         "cancelled"
       ]
     },
+=======
+>>>>>>> main
     "public.meta_template_status": {
       "name": "meta_template_status",
       "schema": "public",

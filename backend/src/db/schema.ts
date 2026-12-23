@@ -121,6 +121,11 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),       // argon2id hash
   role: roleEnum("role").notNull(),                    // "admin" | "staff"
   active: boolean("active").notNull().default(true),   // false = deactivated
+  mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+  mfaSecretEncrypted: text("mfa_secret_encrypted"),
+  mfaRecoveryCodes: jsonb("mfa_recovery_codes").$type<string[]>().notNull().default([]),
+  mfaEnabledAt: timestamp("mfa_enabled_at"),
+  mfaLastUsedCounter: integer("mfa_last_used_counter"),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

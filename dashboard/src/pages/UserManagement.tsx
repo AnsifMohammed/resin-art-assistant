@@ -9,9 +9,12 @@ import {
   Mail,
   AlertCircle,
   X,
+  ShieldCheck,
+  ShieldAlert,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useUsers, useCreateUser, useUpdateUser } from "../hooks/useUsers.ts";
+import { useUsers, useCreateUser, useUpdateUser, useResetUserMfa } from "../hooks/useUsers.ts";
 import { useAuth } from "../hooks/useAuth.ts";
 import { Avatar } from "../components/shared/Avatar.tsx";
 import { ConfirmDialog } from "../components/shared/ConfirmDialog.tsx";
@@ -45,9 +48,11 @@ export default function UserManagement() {
   const usersQuery = useUsers();
   const createUserMutation = useCreateUser();
   const updateUserMutation = useUpdateUser();
+  const resetMfaMutation = useResetUserMfa();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [toDeactivate, setToDeactivate] = useState<StaffUser | null>(null);
+  const [toResetMfa, setToResetMfa] = useState<StaffUser | null>(null);
 
   // Form states for Add Staff
   const [name, setName] = useState("");
@@ -107,6 +112,24 @@ export default function UserManagement() {
       }
     );
     setToDeactivate(null);
+  };
+
+  const confirmResetMfa = () => {
+    if (!toResetMfa) return;
+    const target = toResetMfa;
+    resetMfaMutation.mutate(target.id, {
+      onSuccess: () => {
+        toast.success(`2FA reset for ${target.name}`, {
+          description: "They will be asked to set up their authenticator app on next sign-in.",
+        });
+      },
+      onError: (err) => {
+        toast.error("Couldn't reset 2FA", {
+          description: err.message,
+        });
+      },
+    });
+    setToResetMfa(null);
   };
 
   const handleOpenAddModal = () => {
@@ -283,6 +306,7 @@ export default function UserManagement() {
                     <th className="px-4 py-3">Staff Member</th>
                     <th className="px-4 py-3">Email Address</th>
                     <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">2FA</th>
                     <th className="px-4 py-3">Last Login</th>
                     <th className="px-4 py-3 text-right">Active Status</th>
                   </tr>
@@ -308,6 +332,33 @@ export default function UserManagement() {
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
                           Staff
                         </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          {staff.mfaEnabled ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                              <ShieldCheck className="w-3 h-3" />
+                              2FA On
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                              <ShieldAlert className="w-3 h-3" />
+                              2FA Pending
+                            </span>
+                          )}
+                          {staff.mfaEnabled && (
+                            <button
+                              type="button"
+                              onClick={() => setToResetMfa(staff)}
+                              disabled={resetMfaMutation.isPending && resetMfaMutation.variables === staff.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-text-muted hover:text-text hover:bg-surface-muted border border-border transition cursor-pointer disabled:opacity-50"
+                              title={`Reset 2FA for ${staff.name}`}
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Reset
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-text-muted text-sm tabular-nums">
                         {staff.lastLoginAt ? formatRelative(staff.lastLoginAt) : "Never"}
@@ -363,6 +414,31 @@ export default function UserManagement() {
                     <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20 shrink-0">
                       Staff
                     </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    {staff.mfaEnabled ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                        <ShieldCheck className="w-3 h-3" />
+                        2FA On
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                        <ShieldAlert className="w-3 h-3" />
+                        2FA Pending
+                      </span>
+                    )}
+                    {staff.mfaEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setToResetMfa(staff)}
+                        disabled={resetMfaMutation.isPending && resetMfaMutation.variables === staff.id}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-text-muted hover:text-text hover:bg-surface-muted border border-border transition cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Reset 2FA
+                      </button>
+                    )}
                   </div>
 
                   <div className="pt-2 border-t border-border flex items-center justify-between text-xs text-text-muted">
@@ -580,6 +656,17 @@ export default function UserManagement() {
         title={`Deactivate ${toDeactivate?.name}?`}
         description="They won't be able to sign in."
         confirmLabel="Deactivate"
+        tone="danger"
+      />
+
+      {/* ─── Reset 2FA Confirmation Dialog ────────────────────────────────────── */}
+      <ConfirmDialog
+        isOpen={toResetMfa !== null}
+        onClose={() => setToResetMfa(null)}
+        onConfirm={confirmResetMfa}
+        title={`Reset 2FA for ${toResetMfa?.name}?`}
+        description="Their authenticator app and backup codes will be cleared, and they'll be signed out immediately. They will have to enroll a new authenticator app on next sign-in."
+        confirmLabel="Reset 2FA"
         tone="danger"
       />
     </div>

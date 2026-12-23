@@ -14,6 +14,7 @@ import {
   X,
   AlertTriangle,
   Send,
+  KeyRound,
 } from "lucide-react";
 import { cn } from "../../lib/cn.ts";
 import { useAuth } from "../../context/AuthContext.tsx";
@@ -27,6 +28,7 @@ import { customerLabel, formatRelative } from "../../lib/format.ts";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
 import { RoleBadge } from "../shared/StatusBadge.tsx";
+import { RegenerateRecoveryCodesModal } from "../auth/RegenerateRecoveryCodesModal.tsx";
 import type { AutomationControl } from "./AppShell.tsx";
 import { usePageTitleValue } from "./PageTitle.tsx";
 
@@ -512,6 +514,7 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const pageTitle = usePageTitleValue();
 
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
 
   const currentPath = location.pathname;
   const pageMeta = PAGE_TITLES[currentPath] ?? {
@@ -647,6 +650,26 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
                 </div>
               </div>
 
+              {/* 2FA Backup Codes */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  setRecoveryModalOpen(true);
+                }}
+                className="w-full mt-2 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-text hover:bg-surface-muted transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <KeyRound size={14} className="text-text-muted" />
+                  <span>2FA backup codes</span>
+                </span>
+                {typeof user?.recoveryCodesRemaining === "number" && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-muted text-text-muted border border-border">
+                    {user.recoveryCodesRemaining} left
+                  </span>
+                )}
+              </button>
+
               {/* Log Out */}
               <button
                 type="button"
@@ -654,7 +677,7 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
                   setAvatarMenuOpen(false);
                   void logout();
                 }}
-                className="w-full mt-2 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-danger hover:bg-rose-500/10 transition"
+                className="w-full mt-1 flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-danger hover:bg-rose-500/10 transition cursor-pointer"
               >
                 <LogOut size={14} />
                 <span>Log out</span>
@@ -663,6 +686,13 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
           )}
         </div>
       </div>
+
+      <RegenerateRecoveryCodesModal
+        isOpen={recoveryModalOpen}
+        onClose={() => setRecoveryModalOpen(false)}
+        email={user?.email}
+        remainingCount={user?.recoveryCodesRemaining}
+      />
     </header>
   );
 }

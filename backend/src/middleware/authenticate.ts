@@ -7,6 +7,9 @@ export interface JwtPayload {
   businessId: string;
   role: "admin" | "staff";
   name: string;
+  /** True on short-lived pre-2FA challenge tokens; rejected by all regular routes. */
+  mfaPending?: boolean;
+  mfaSetupRequired?: boolean;
 }
 
 declare module "@fastify/jwt" {
@@ -32,6 +35,10 @@ export async function authenticate(request: FastifyRequest, _reply: FastifyReply
     payload = await request.jwtVerify<JwtPayload>();
   } catch (_err) {
     throw new AppError(401, "Invalid or expired token", "UNAUTHORIZED");
+  }
+
+  if (payload.mfaPending) {
+    throw new AppError(401, "Two-step verification required", "MFA_REQUIRED");
   }
 
   // A valid signature is not enough: the account must still exist, be active
