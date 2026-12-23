@@ -116,8 +116,20 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
     await loginEmailRatelimit.resetIdentifier(email);
 
-    // Mandatory two-step verification for all profiles (admin & staff).
-    const mfaSetupRequired = !user.mfaEnabled;
+    // If 2FA is not yet enabled for this user, issue a full JWT directly.
+    // Users can enable 2FA from their profile settings once logged in.
+    if (!user.mfaEnabled) {
+      await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+      const token = app.jwt.sign({
+        sub: user.id,
+        businessId: user.businessId,
+        role: user.role,
+        name: user.name,
+      });
+      return { mfaRequired: false, token, user: toAuthUser(user) };
+    }
+
+    // User has 2FA enabled — issue a short-lived challenge token.
     const challengeToken = app.jwt.sign(
       {
         sub: user.id,
@@ -125,14 +137,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         role: user.role,
         name: user.name,
         mfaPending: true,
-        mfaSetupRequired,
+        mfaSetupRequired: false,
       },
       { expiresIn: "5m" },
     );
 
     return {
       mfaRequired: true,
-      mfaSetupRequired,
+      mfaSetupRequired: false,
       challengeToken,
       user: toAuthUser(user),
     };
