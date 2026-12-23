@@ -120,6 +120,13 @@
       "when": 1797655920846,
       "tag": "0016_escalation_assign_note",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798012886059,
+      "tag": "0017_steep_tarantula",
+      "breakpoints": true
     }
   ]
 }

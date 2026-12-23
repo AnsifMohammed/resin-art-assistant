@@ -92,6 +92,15 @@ export const queryKeys = {
     all: ["payments"] as const,
     byOrder: (orderId: string) => [...queryKeys.payments.all, "order", orderId] as const,
   },
+  expenses: {
+    all: ["expenses"] as const,
+    list: (params?: object) => [...queryKeys.expenses.all, "list", params ?? {}] as const,
+    summary: (params?: object) => [...queryKeys.expenses.all, "summary", params ?? {}] as const,
+    categories: (includeInactive?: boolean) =>
+      [...queryKeys.expenses.all, "categories", Boolean(includeInactive)] as const,
+    fields: (includeInactive?: boolean) =>
+      [...queryKeys.expenses.all, "fields", Boolean(includeInactive)] as const,
+  },
   igComments: {
     all: ["igComments"] as const,
     lists: () => [...queryKeys.igComments.all, "list"] as const,

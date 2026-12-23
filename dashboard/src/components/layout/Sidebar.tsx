@@ -11,6 +11,7 @@ import {
   FileText,
   BookOpen,
   ClipboardList,
+  Wallet,
   UserCheck,
   Settings,
   PanelLeftClose,
@@ -65,6 +66,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     name: "Manage",
     items: [
       { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
+      { to: "/expenses", label: "Expenses", icon: Wallet },
       { to: "/audit-log", label: "Audit Log", icon: ClipboardList },
       { to: "/users", label: "Users", icon: UserCheck },
       { to: "/settings", label: "Settings", icon: Settings },

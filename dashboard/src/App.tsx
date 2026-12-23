@@ -19,6 +19,7 @@ import Templates from "./pages/Templates.tsx";
 import IGComments from "./pages/IGComments.tsx";
 import KnowledgeBase from "./pages/KnowledgeBase.tsx";
 import AuditLog from "./pages/AuditLog.tsx";
+import Expenses from "./pages/Expenses.tsx";
 import UserManagement from "./pages/UserManagement.tsx";
 import Settings from "./pages/Settings.tsx";
 import StaffChat from "./pages/StaffChat.tsx";
@@ -70,6 +71,7 @@ export default function App() {
               <Route path="/templates" element={<Templates />} />
               <Route path="/ig-comments" element={<IGComments />} />
               <Route path="/knowledge-base" element={<KnowledgeBase />} />
+              <Route path="/expenses" element={<Expenses />} />
               <Route path="/audit-log" element={<AuditLog />} />
               <Route path="/users" element={<UserManagement />} />
               <Route path="/settings" element={<Settings />} />

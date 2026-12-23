@@ -46,6 +46,7 @@ const PAGE_TITLES: Record<string, { title: string; section?: string }> = {
   "/templates": { title: "Templates", section: "Engage" },
   "/ig-comments": { title: "IG Comments", section: "Engage" },
   "/knowledge-base": { title: "Knowledge Base", section: "Manage" },
+  "/expenses": { title: "Expenses & Ledger", section: "Manage" },
   "/audit-log": { title: "Audit Log", section: "Manage" },
   "/users": { title: "Users & Staff", section: "Manage" },
   "/settings": { title: "Settings", section: "Manage" },
