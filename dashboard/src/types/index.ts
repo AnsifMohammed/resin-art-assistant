@@ -752,6 +752,26 @@ export interface AnalyticsResponse {
   /** Per-person replies and average response time (owner + staff), replies desc. */
   staffPerformance?: StaffPerformanceItem[];
   delivery?: { failed: number; read: number };
+  /** Open orders due on/before today+7 (IST), overdue included. Independent of range/channel filters. */
+  dueThisWeek?: AnalyticsDueThisWeek;
+}
+
+export interface AnalyticsDueThisWeekItem {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  status: OrderStatus;
+  /** "YYYY-MM-DD" */
+  expectedDeliveryDate: string;
+  totalAmount: number;
+  overdue: boolean;
+}
+
+export interface AnalyticsDueThisWeek {
+  /** Count before the 10-item limit. */
+  total: number;
+  /** Earliest due first (overdue first). */
+  items: AnalyticsDueThisWeekItem[];
 }
 
 export interface StaffPerformanceItem {

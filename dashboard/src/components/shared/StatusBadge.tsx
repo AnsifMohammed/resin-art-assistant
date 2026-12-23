@@ -75,24 +75,24 @@ export function ConversationStateBadge({ state }: { state: string }) {
   }
 }
 
-export function OrderStatusBadge({ status }: { status: string }) {
+export function OrderStatusBadge({ status, size = "md" }: { status: string; size?: "sm" | "md" }) {
   switch (status) {
     case "pending":
-      return <StatusBadge label="Pending" tone="warning" />;
+      return <StatusBadge label="Pending" tone="warning" size={size} />;
     case "confirmed":
-      return <StatusBadge label="Confirmed" tone="info" />;
+      return <StatusBadge label="Confirmed" tone="info" size={size} />;
     case "in_production":
-      return <StatusBadge label="In production" tone="violet" />;
+      return <StatusBadge label="In production" tone="violet" size={size} />;
     case "ready":
-      return <StatusBadge label="Ready" tone="teal" />;
+      return <StatusBadge label="Ready" tone="teal" size={size} />;
     case "dispatched":
-      return <StatusBadge label="Dispatched" tone="info" />;
+      return <StatusBadge label="Dispatched" tone="info" size={size} />;
     case "delivered":
-      return <StatusBadge label="Delivered" tone="success" />;
+      return <StatusBadge label="Delivered" tone="success" size={size} />;
     case "cancelled":
-      return <StatusBadge label="Cancelled" tone="muted" />;
+      return <StatusBadge label="Cancelled" tone="muted" size={size} />;
     default:
-      return <StatusBadge label={status} tone="muted" />;
+      return <StatusBadge label={status} tone="muted" size={size} />;
   }
 }
 

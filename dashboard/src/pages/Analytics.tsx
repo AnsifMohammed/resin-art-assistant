@@ -35,6 +35,7 @@ import { ChannelsCard } from "../components/analytics/ChannelsCard.tsx";
 import { TopProductsCard } from "../components/analytics/TopProductsCard.tsx";
 import { AiHealthCard, type EscalationReasonStat } from "../components/analytics/AiHealthCard.tsx";
 import { RecentActivityCard } from "../components/analytics/RecentActivityCard.tsx";
+import { DueThisWeekCard } from "../components/analytics/DueThisWeekCard.tsx";
 import { AnalyticsSkeleton } from "../components/analytics/AnalyticsSkeleton.tsx";
 
 // ─── Date Ranges ─────────────────────────────────────────────────────────────
@@ -578,12 +579,17 @@ export default function Analytics() {
 
       {/* ─── Row 3: 2 Cards (64% Top Products, 36% Recent Activity) ─────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-        <div className="min-w-0 flex flex-col h-[400px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+        <div className="min-w-0 flex flex-col h-[400px] lg:h-[560px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
           <TopProductsCard products={topProductsList} />
         </div>
 
-        <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
-          <RecentActivityCard />
+        <div className="min-w-0 flex flex-col gap-4 lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+          <div className="min-w-0 flex flex-col h-[260px] lg:h-auto lg:flex-1 lg:min-h-0">
+            <DueThisWeekCard data={data?.dueThisWeek} />
+          </div>
+          <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:flex-1 lg:min-h-0">
+            <RecentActivityCard />
+          </div>
         </div>
       </div>
 

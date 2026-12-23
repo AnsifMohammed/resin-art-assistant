@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
-import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
@@ -141,6 +141,17 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         ...(filtered ? orderChannel : []),
       ];
 
+      // IST calendar days (the `date` column has no zone): today and today+7.
+      const todayKey = istDateKey(now);
+      const dueLimitKey = istDateKey(new Date(now.getTime() + 7 * DAY_MS));
+      const dueOrdersWhere = [
+        eq(orders.businessId, businessId),
+        eq(orders.isDeleted, false),
+        isNotNull(orders.expectedDeliveryDate),
+        lte(orders.expectedDeliveryDate, dueLimitKey),
+        notInArray(orders.status, ["delivered", "cancelled"]),
+      ];
+
       const confirmedList = sql.join(CONFIRMED_STATUSES.map((s) => sql`${s}`), sql`, `);
       const orderTotals = {
         revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
@@ -174,6 +185,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         orderStateRows,
         byPersonRows,
         staffPerformanceRows,
+        dueRows,
+        dueCountRows,
       ] = await Promise.all([
         // Messages in range: totals, replies by sender, delivery outcomes, unique people
         db
@@ -360,6 +373,27 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           )
           .groupBy(users.id, users.name, users.role)
           .orderBy(desc(sql`count(*)`)),
+
+        // Due this week (current, not range/channel-bound): open orders due on or
+        // before today+7 (IST), including overdue ones.
+        db
+          .select({
+            id: orders.id,
+            orderNo: orders.orderNo,
+            customerName: sql<string>`coalesce(nullif(${orders.customerName}, ''), ${customers.name}, ${customers.handleOrPhone}, 'Customer')`,
+            status: orders.status,
+            expectedDeliveryDate: orders.expectedDeliveryDate,
+            totalAmount: orders.totalAmount,
+          })
+          .from(orders)
+          .leftJoin(customers, and(eq(customers.id, orders.customerId), eq(customers.businessId, businessId)))
+          .where(and(...dueOrdersWhere))
+          .orderBy(asc(orders.expectedDeliveryDate), asc(orders.createdAt))
+          .limit(10),
+        db
+          .select({ dueTotal: sql<number>`count(*)::int` })
+          .from(orders)
+          .where(and(...dueOrdersWhere)),
       ]);
 
       // ── Messages ─────────────────────────────────────────────────────────────
@@ -561,6 +595,21 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             previous: prevAvgResponseTimeSeconds ?? 0,
             changePct: changePct(avgResponseTimeSeconds, prevAvgResponseTimeSeconds),
           },
+        },
+        dueThisWeek: {
+          total: num(dueCountRows[0]?.dueTotal),
+          items: dueRows.map((r) => {
+            const date = String(r.expectedDeliveryDate ?? "").slice(0, 10);
+            return {
+              id: r.id,
+              orderNumber: r.orderNo,
+              customerName: r.customerName,
+              status: r.status,
+              expectedDeliveryDate: date,
+              totalAmount: num(r.totalAmount),
+              overdue: date < todayKey,
+            };
+          }),
         },
         repliesBySender: outboundSender,
         staffPerformance: staffPerformanceRows.map((r) => ({

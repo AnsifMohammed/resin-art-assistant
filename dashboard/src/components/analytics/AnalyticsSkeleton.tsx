@@ -453,6 +453,31 @@ function RecentActivitySkeleton() {
   );
 }
 
+// ─── Due this week ───────────────────────────────────────────────────────────
+
+function DueThisWeekSkeleton() {
+  return (
+    <div className="@container p-3 rounded-xl border border-border bg-surface flex flex-col min-h-0 gap-2 flex-1 overflow-hidden">
+      <div className="h-6 flex items-center justify-between gap-2 shrink-0">
+        <CardTitle w="w-[88px]" />
+        <Bone className="h-4 w-6 rounded-md" />
+      </div>
+      <div className="flex-1 min-h-0 rounded-lg border border-border/60 bg-surface-muted/50 overflow-hidden px-2 py-1">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-9 flex items-center justify-between gap-2 px-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bone className="w-1.5 h-1.5 rounded-full" />
+              <Bone className="h-2.5 w-14 rounded-sm" />
+              <Bone className="h-2.5 w-20 rounded-sm" />
+            </div>
+            <Bone className="h-2.5 w-12 rounded-sm" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export function AnalyticsSkeleton() {
@@ -486,11 +511,16 @@ export function AnalyticsSkeleton() {
 
       {/* Row 3: top products · recent activity (same wrappers as the real page) */}
       <div className={`grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 ${COCKPIT}:flex-[50] ${COCKPIT}:min-h-0`}>
-        <div className={`min-w-0 flex flex-col h-[400px] ${COCKPIT}:h-auto ${COCKPIT}:min-h-0`}>
+        <div className={`min-w-0 flex flex-col h-[400px] lg:h-[560px] ${COCKPIT}:h-auto ${COCKPIT}:min-h-0`}>
           <TopProductsSkeleton />
         </div>
-        <div className={`min-w-0 flex flex-col h-[400px] lg:h-auto lg:[contain:size] ${COCKPIT}:min-h-0`}>
-          <RecentActivitySkeleton />
+        <div className={`min-w-0 flex flex-col gap-4 lg:h-auto lg:[contain:size] ${COCKPIT}:min-h-0`}>
+          <div className="min-w-0 flex flex-col h-[260px] lg:h-auto lg:flex-1 lg:min-h-0">
+            <DueThisWeekSkeleton />
+          </div>
+          <div className="min-w-0 flex flex-col h-[400px] lg:h-auto lg:flex-1 lg:min-h-0">
+            <RecentActivitySkeleton />
+          </div>
         </div>
       </div>
     </div>

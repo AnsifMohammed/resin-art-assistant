@@ -53,6 +53,8 @@ interface Answers {
   oldestEsc: string | null;
   windows: number;
   orderState: Record<string, unknown>;
+  due: Array<Record<string, unknown>>;
+  dueTotal: number;
 }
 
 let answers: Answers;
@@ -96,6 +98,8 @@ function baseAnswers(): Answers {
     oldestEsc: "2026-10-01T10:00:00.000Z",
     windows: 1,
     orderState: { pendingOrders: 5, unpaidBalance: "1500.6" },
+    due: [],
+    dueTotal: 0,
   };
 }
 
@@ -120,6 +124,8 @@ function answer(q: FakeQuery): any[] | undefined {
       if ("date" in f) return answers.orderDaily;
       if ("orderChannel" in f) return answers.orderByChannel;
       if ("pendingOrders" in f) return [answers.orderState];
+      if ("dueTotal" in f) return [{ dueTotal: answers.dueTotal }];
+      if ("orderNo" in f) return answers.due;
       return undefined;
     case "order_items":
       return answers.top;
@@ -310,6 +316,52 @@ describe("GET /analytics", () => {
     expect(fieldSql(q!, "imageUrl")).toContain(`"products"."images" ->> 0`);
     expect(fieldSql(q!, "revenue")).toContain(`sum("order_items"."quantity" * "order_items"."unit_price")`);
     expect(whereSql(q!)).toContain(`"order_items"."is_deleted" = $`);
+  });
+
+  it("returns dueThisWeek with shape, ordering inputs and the overdue flag", async () => {
+    const today = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+    const shift = (days: number) =>
+      new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    answers.due = [
+      { id: "o-1", orderNo: "SA-0001", customerName: "Riya Sharma", status: "in_production", expectedDeliveryDate: shift(-2), totalAmount: "1200.00" },
+      { id: "o-2", orderNo: "SA-0002", customerName: "Lakshmi Nair", status: "pending", expectedDeliveryDate: today, totalAmount: "800.50" },
+      { id: "o-3", orderNo: "SA-0003", customerName: "Anu", status: "ready", expectedDeliveryDate: shift(5), totalAmount: 450 },
+    ];
+    answers.dueTotal = 14;
+    const body = (await get()).json();
+    expect(body.dueThisWeek.total).toBe(14);
+    expect(body.dueThisWeek.items).toEqual([
+      { id: "o-1", orderNumber: "SA-0001", customerName: "Riya Sharma", status: "in_production", expectedDeliveryDate: shift(-2), totalAmount: 1200, overdue: true },
+      { id: "o-2", orderNumber: "SA-0002", customerName: "Lakshmi Nair", status: "pending", expectedDeliveryDate: today, totalAmount: 800.5, overdue: false },
+      { id: "o-3", orderNumber: "SA-0003", customerName: "Anu", status: "ready", expectedDeliveryDate: shift(5), totalAmount: 450, overdue: false },
+    ]);
+    const [list] = queriesOn("orders", "orderNo");
+    expect(list!.limit).toBe(10);
+    expect(list!.orderBy.length).toBe(2);
+    expect(dialect.sqlToQuery(list!.orderBy[0]).sql).toContain(`"orders"."expected_delivery_date" asc`);
+    expect(list!.joins).toEqual(["customers"]);
+  });
+
+  it("dueThisWeek excludes delivered, cancelled, deleted and undated orders and ignores filters", async () => {
+    await get(`from=${FROM}&to=${TO}&channel=whatsapp`);
+    const [list] = queriesOn("orders", "orderNo");
+    const [count] = queriesOn("orders", "dueTotal");
+    for (const q of [list!, count!]) {
+      const w = render(q.where);
+      expect(w.sql).toContain(`"orders"."business_id" = $`);
+      expect(w.params).toContain("biz-1");
+      expect(w.sql).toContain(`"orders"."is_deleted" = $`);
+      expect(w.sql).toContain(`"orders"."expected_delivery_date" is not null`);
+      expect(w.sql).toContain(`"orders"."expected_delivery_date" <= $`);
+      expect(w.sql).toContain(`"orders"."status" not in ($`);
+      expect(w.params).toEqual(expect.arrayContaining(["delivered", "cancelled", false]));
+      // independent of from/to/channel
+      expect(w.sql).not.toContain("created_at");
+      expect(w.sql).not.toContain(`"orders"."channel"`);
+      const limitKey = new Date(Date.now() + 330 * 60 * 1000 + 7 * 86_400_000).toISOString().slice(0, 10);
+      expect(w.params).toContain(limitKey);
+    }
+    expect(count!.limit).toBeUndefined();
   });
 
   it("returns attention, repliesBySender and delivery", async () => {
