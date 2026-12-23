@@ -134,6 +134,8 @@ export interface AuthUser {
   role: Role;
   businessId: string;
   email?: string;
+  mfaEnabled?: boolean;
+  recoveryCodesRemaining?: number;
 }
 
 export interface LoginRequest {
@@ -142,8 +144,31 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
+  token?: string;
+  mfaRequired?: boolean;
+  mfaSetupRequired?: boolean;
+  challengeToken?: string;
+  user: AuthUser & { email: string };
+}
+
+export interface MfaSetupStartResponse {
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  email: string;
+}
+
+export interface MfaSetupConfirmResponse {
   token: string;
   user: AuthUser & { email: string };
+  recoveryCodes: string[];
+}
+
+export interface MfaVerifyResponse {
+  token: string;
+  user: AuthUser & { email: string };
+  usedRecoveryCode: boolean;
+  remainingRecoveryCodes: number;
 }
 
 export interface MeResponse {
@@ -164,6 +189,7 @@ export interface User {
   email: string;
   role: Role;
   active: boolean;
+  mfaEnabled?: boolean;
   lastLoginAt: ISODateString | null;
   createdAt: ISODateString;
   updatedAt: ISODateString;
@@ -531,7 +557,7 @@ export interface EscalationHistoryResponse {
 // ─── Users (admin only) ────────────────────────────────────────────
 
 /** GET/POST/PATCH /users shape (never includes passwordHash). */
-export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" | "lastLoginAt" | "createdAt">;
+export type StaffUser = Pick<User, "id" | "name" | "email" | "role" | "active" | "lastLoginAt" | "createdAt" | "mfaEnabled">;
 
 export interface UserListResponse {
   users: StaffUser[];

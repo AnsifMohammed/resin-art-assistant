@@ -14,7 +14,7 @@ import { sendStaffWelcome } from "../services/email.ts";
 
 type UserRow = typeof users.$inferSelect;
 
-/** Public shape of a user. Never includes passwordHash. */
+/** Public shape of a user. Never includes passwordHash or MFA secrets. */
 function toPublicUser(u: UserRow) {
   return {
     id: u.id,
@@ -22,6 +22,7 @@ function toPublicUser(u: UserRow) {
     email: u.email,
     role: u.role,
     active: u.active,
+    mfaEnabled: Boolean(u.mfaEnabled),
     lastLoginAt: u.lastLoginAt ?? null,
     createdAt: u.createdAt,
   };
@@ -51,6 +52,7 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           active: users.active,
           lastLoginAt: users.lastLoginAt,
           role: users.role,
+          mfaEnabled: users.mfaEnabled,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -193,6 +195,53 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       });
 
       return { user: toPublicUser(updated) };
+    },
+  );
+
+  // POST /users/:id/reset-mfa - Clear a staff user's 2FA so they re-enroll on next login
+  app.post<{ Params: { id: string } }>(
+    "/users/:id/reset-mfa",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request) => {
+      const { id } = request.params;
+      const businessId = request.user.businessId;
+
+      const [targetUser] = await db
+        .select()
+        .from(users)
+        .where(and(eq(users.id, id), eq(users.businessId, businessId)));
+
+      if (!targetUser) {
+        throw new AppError(404, "User not found", "NOT_FOUND");
+      }
+
+      if (targetUser.role === "admin") {
+        throw new AppError(403, "Cannot reset 2FA for an admin user", "FORBIDDEN");
+      }
+
+      const [updated] = await db
+        .update(users)
+        .set({
+          mfaEnabled: false,
+          mfaSecretEncrypted: null,
+          mfaRecoveryCodes: [],
+          mfaEnabledAt: null,
+        })
+        .where(and(eq(users.id, id), eq(users.businessId, businessId)))
+        .returning();
+
+      disconnectUserEverywhere(businessId, id);
+
+      await db.insert(auditLog).values({
+        businessId,
+        actorId: request.user.sub,
+        actorType: "admin",
+        action: "mfa_reset_by_admin",
+        targetUserId: id,
+        details: { email: targetUser.email },
+      });
+
+      return { ok: true, user: updated ? toPublicUser(updated) : toPublicUser(targetUser) };
     },
   );
 };
