@@ -21,7 +21,7 @@ export function usePageTitle(title: string): void {
   const { setTitle } = useContext(PageTitleContext);
   useEffect(() => {
     setTitle(title);
-    document.title = `${title} · Resin Art Assistant`;
+    document.title = `${title} · Saba Art`;
     return () => setTitle(null);
   }, [title, setTitle]);
 }
