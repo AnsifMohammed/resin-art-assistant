@@ -29,6 +29,14 @@ export const verifyMfa = (challengeToken: string, code: string) =>
 export const regenerateRecoveryCodes = (code: string) =>
   api.post<{ recoveryCodes: string[] }>("/auth/mfa/recovery-codes/regenerate", { code });
 
+/** POST /auth/mfa/enable/start — authenticated, requires current password. Returns QR URI + secret. */
+export const startMfaEnable = (password: string) =>
+  api.post<{ uri: string; secret: string }>("/auth/mfa/enable/start", { password });
+
+/** POST /auth/mfa/enable/confirm — authenticated, verify TOTP code, activate 2FA. Returns recovery codes. */
+export const confirmMfaEnable = (code: string) =>
+  api.post<{ recoveryCodes: string[] }>("/auth/mfa/enable/confirm", { code });
+
 /** GET /auth/me */
 export const me = (signal?: AbortSignal) => api.get<MeResponse>("/auth/me", undefined, signal);
 

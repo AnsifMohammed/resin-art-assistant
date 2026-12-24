@@ -37,6 +37,14 @@ const regenerateSchema = z.object({
   code: z.string().trim().min(6).max(10),
 });
 
+const enableMfaStartSchema = z.object({
+  password: z.string().min(1),
+});
+
+const enableMfaConfirmSchema = z.object({
+  code: z.string().trim().min(6).max(10),
+});
+
 // A real argon2id hash of a random secret, computed once (lazily). When the
 // email is unknown we still run argon2.verify against it so response timing
 // does not reveal which accounts exist.
@@ -423,6 +431,120 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       action: "mfa_recovery_codes_regenerated",
       targetUserId: user.id,
       details: { count: recoveryCodes.length },
+    });
+
+    return { recoveryCodes };
+  });
+
+  // Enable 2FA from within the app (authenticated user, requires password re-verification)
+  app.post("/auth/mfa/enable/start", { preHandler: [authenticate] }, async (request, reply) => {
+    const ip = request.ip ?? "unknown";
+    const ipLimit = await loginRatelimit.limit(ip);
+    if (!ipLimit.success) throw rateLimited(reply, ipLimit.reset);
+
+    const parsed = enableMfaStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(400, "Current password is required", "VALIDATION_ERROR");
+    }
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, request.user.sub), eq(users.businessId, request.user.businessId)));
+    if (!user || !user.active) {
+      throw new AppError(403, "Account deactivated", "ACCOUNT_DEACTIVATED");
+    }
+    if (user.mfaEnabled) {
+      throw new AppError(409, "Two-factor authentication is already enabled", "MFA_ALREADY_ENABLED");
+    }
+
+    const emailLimit = await loginEmailRatelimit.limit(user.email);
+    if (!emailLimit.success) throw rateLimited(reply, emailLimit.reset);
+
+    let valid = false;
+    try {
+      valid = await argon2.verify(user.passwordHash, parsed.data.password);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      throw new AppError(401, "Invalid password", "INVALID_CREDENTIALS");
+    }
+
+    const secret = generateTotpSecret();
+    const secretEncrypted = encrypt(secret);
+    await db
+      .update(users)
+      .set({ mfaSecretEncrypted: secretEncrypted })
+      .where(and(eq(users.id, user.id), eq(users.businessId, user.businessId)));
+
+    const uri = buildOtpAuthUri({ secret, email: user.email, issuer: DEFAULT_ISSUER });
+    return { uri, secret };
+  });
+
+  // Confirm in-app 2FA enrollment with a 6-digit TOTP code
+  app.post("/auth/mfa/enable/confirm", { preHandler: [authenticate] }, async (request, reply) => {
+    const ip = request.ip ?? "unknown";
+    const ipLimit = await loginRatelimit.limit(ip);
+    if (!ipLimit.success) throw rateLimited(reply, ipLimit.reset);
+
+    const parsed = enableMfaConfirmSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(400, "Enter the 6-digit code from your authenticator app", "VALIDATION_ERROR");
+    }
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, request.user.sub), eq(users.businessId, request.user.businessId)));
+    if (!user || !user.active) {
+      throw new AppError(403, "Account deactivated", "ACCOUNT_DEACTIVATED");
+    }
+    if (user.mfaEnabled) {
+      throw new AppError(409, "Two-factor authentication is already enabled", "MFA_ALREADY_ENABLED");
+    }
+    if (!user.mfaSecretEncrypted) {
+      throw new AppError(400, "Start 2FA setup first", "MFA_SETUP_NOT_STARTED");
+    }
+
+    const emailLimit = await loginEmailRatelimit.limit(user.email);
+    if (!emailLimit.success) throw rateLimited(reply, emailLimit.reset);
+
+    let secret: string;
+    try {
+      secret = decrypt(user.mfaSecretEncrypted);
+    } catch {
+      throw new AppError(500, "Failed to read verification secret", "INTERNAL_ERROR");
+    }
+
+    const totpResult = verifyTotpCode(secret, parsed.data.code);
+    if (totpResult === false) {
+      throw new AppError(401, "Invalid verification code. Please check your app and try again.", "INVALID_MFA_CODE");
+    }
+
+    await loginEmailRatelimit.resetIdentifier(user.email);
+
+    const recoveryCodes = generateRecoveryCodes(8);
+    const recoveryHashes = await hashRecoveryCodes(recoveryCodes);
+    const now = new Date();
+
+    await db
+      .update(users)
+      .set({
+        mfaEnabled: true,
+        mfaEnabledAt: now,
+        mfaRecoveryCodes: recoveryHashes,
+        mfaLastUsedCounter: null,
+      })
+      .where(and(eq(users.id, user.id), eq(users.businessId, user.businessId)));
+
+    await db.insert(auditLog).values({
+      businessId: user.businessId,
+      actorId: user.id,
+      actorType: user.role,
+      action: "mfa_enabled",
+      targetUserId: user.id,
+      details: { method: "totp", source: "in_app" },
     });
 
     return { recoveryCodes };
