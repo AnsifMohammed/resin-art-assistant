@@ -175,9 +175,9 @@ export function EnableMfaModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 overflow-y-auto bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
       <div
-        className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl border border-border space-y-4 animate-in zoom-in-95 duration-150"
+        className="w-full max-w-md my-auto rounded-2xl bg-surface p-6 shadow-xl border border-border space-y-4 animate-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
         aria-label="Enable two-factor authentication"

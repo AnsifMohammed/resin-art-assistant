@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -531,6 +532,7 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const aiPaused = automation.paused;
 
   return (
+    <>
     <header className="sticky top-0 z-40 h-14 w-full border-b border-border glass-panel flex items-center justify-between px-3 sm:px-4 md:px-6">
       {/* Left: Page Title & Breadcrumb */}
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-shrink">
@@ -722,25 +724,31 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
         </div>
       </div>
 
-      <RegenerateRecoveryCodesModal
-        isOpen={recoveryModalOpen}
-        onClose={() => setRecoveryModalOpen(false)}
-        email={user?.email}
-        remainingCount={user?.recoveryCodesRemaining}
-      />
-
-      <EnableMfaModal
-        isOpen={enableMfaModalOpen}
-        onClose={() => setEnableMfaModalOpen(false)}
-        onEnabled={() => window.location.reload()}
-        email={user?.email}
-      />
-
-      <DisableMfaModal
-        open={disableMfaModalOpen}
-        onClose={() => setDisableMfaModalOpen(false)}
-        onDisabled={() => window.location.reload()}
-      />
     </header>
+
+      {/* Modals rendered via portal to escape the header's backdrop-filter containing block */}
+      {createPortal(
+        <>
+          <RegenerateRecoveryCodesModal
+            isOpen={recoveryModalOpen}
+            onClose={() => setRecoveryModalOpen(false)}
+            email={user?.email}
+            remainingCount={user?.recoveryCodesRemaining}
+          />
+          <EnableMfaModal
+            isOpen={enableMfaModalOpen}
+            onClose={() => setEnableMfaModalOpen(false)}
+            onEnabled={() => window.location.reload()}
+            email={user?.email}
+          />
+          <DisableMfaModal
+            open={disableMfaModalOpen}
+            onClose={() => setDisableMfaModalOpen(false)}
+            onDisabled={() => window.location.reload()}
+          />
+        </>,
+        document.body
+      )}
+    </>
   );
 }
