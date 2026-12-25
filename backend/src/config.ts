@@ -83,7 +83,7 @@ export const envSchema = z
   .object({
     // Server
     PORT: z.coerce.number().int().min(1).max(65535),
-    DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(4),
+    DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(8),
     QUEUE_POOL_MAX: z.coerce.number().int().min(1).max(20).default(2),
     NODE_ENV: z.enum(["development", "production", "test"]),
     DEMO_MODE: z

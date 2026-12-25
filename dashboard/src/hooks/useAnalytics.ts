@@ -19,7 +19,7 @@ export function useDigest(hours = 4) {
   return useQuery({
     queryKey: ["analytics", "digest", hours],
     queryFn: () => getDigest(hours),
-    refetchInterval: 5 * 60 * 1000, // auto-refresh every 5 min
-    staleTime: 2 * 60 * 1000,
+    refetchInterval: 15 * 60 * 1000, // auto-refresh every 15 min
+    staleTime: 10 * 60 * 1000,
   });
 }
