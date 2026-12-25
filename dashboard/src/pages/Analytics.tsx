@@ -15,7 +15,6 @@ import {
   Users,
   Search,
   ExternalLink,
-  Bell,
 } from "lucide-react";
 
 dayjs.extend(relativeTime);
@@ -25,7 +24,6 @@ import { StatCard, type StatCardProps } from "../components/shared/StatCard.tsx"
 import { SegmentedControl } from "../components/shared/SegmentedControl.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import { useAnalytics, useDigest } from "../hooks/useAnalytics.ts";
-import { sendDigestNow } from "../api/analytics.ts";
 import { formatDuration } from "../lib/format.ts";
 import { escalationReasonLabel } from "../lib/escalationReasons.ts";
 import type { AnalyticsTrend } from "../types/index.ts";
@@ -140,20 +138,6 @@ export default function Analytics() {
 
   // Digest snapshot
   const digestQuery = useDigest(4);
-  const [sendingDigest, setSendingDigest] = useState(false);
-
-  async function handleSendDigest() {
-    setSendingDigest(true);
-    try {
-      await sendDigestNow();
-      toast.success("Digest push sent to all subscribed devices");
-    } catch {
-      toast.error("Failed to send digest");
-    } finally {
-      setSendingDigest(false);
-    }
-  }
-
   // Active channel ("all" | "whatsapp" | "instagram")
   const rawChannel = searchParams.get("channel");
   const activeChannel: "all" | "whatsapp" | "instagram" =
