@@ -566,66 +566,6 @@ export default function Analytics() {
         />
       </div>
 
-      {/* ─── Live Activity Snapshot card ─────────────────────────────────── */}
-      <div className="rounded-2xl border border-border bg-surface p-5 shrink-0">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
-            <h2 className="text-15 font-semibold text-text">Live Activity Snapshot</h2>
-            <p className="text-12 text-text-muted mt-0.5">
-              Last {digestQuery.data?.digest.windowHours ?? 4} hours
-              {digestQuery.data?.digest.generatedAt && (
-                <> · Updated {dayjs(digestQuery.data.digest.generatedAt).fromNow()}</>
-              )}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => void digestQuery.refetch()}
-              disabled={digestQuery.isFetching}
-              title="Refresh"
-              className="p-2 rounded-lg border border-border hover:bg-surface-muted transition cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw size={14} className={digestQuery.isFetching ? "animate-spin text-text-muted" : "text-text-muted"} />
-            </button>
-            <button
-              onClick={() => void handleSendDigest()}
-              disabled={sendingDigest}
-              className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-12 font-semibold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-            >
-              <Bell size={12} />
-              {sendingDigest ? "Sending…" : "Send now"}
-            </button>
-          </div>
-        </div>
-
-        {digestQuery.isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-pulse">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-16 rounded-xl bg-surface-muted" />
-            ))}
-          </div>
-        ) : digestQuery.data ? (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: "New DMs", value: digestQuery.data.digest.newDmsCount, color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500/8" },
-              { label: "AI Replies", value: digestQuery.data.digest.aiRepliedCount, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/8" },
-              { label: "Escalated", value: digestQuery.data.digest.escalatedCount, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/8" },
-              { label: "Open Escalations", value: digestQuery.data.digest.openEscalationsCount, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/8" },
-              { label: "Unreplied", value: digestQuery.data.digest.notRepliedCount, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/8" },
-              { label: "Active Leads", value: digestQuery.data.digest.leadsActiveCount, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/8" },
-              { label: "Active Customers", value: digestQuery.data.digest.customersActiveCount, color: "text-indigo-600 dark:text-indigo-400", bg: "bg-indigo-500/8" },
-            ].map((stat) => (
-              <div key={stat.label} className={`rounded-xl p-3.5 ${stat.bg} flex flex-col gap-1`}>
-                <span className="text-12 font-medium text-text-muted">{stat.label}</span>
-                <span className={`text-24 font-bold font-['Outfit',sans-serif] leading-none ${stat.color}`}>{stat.value}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-13 text-text-muted text-center py-6">Could not load digest data.</p>
-        )}
-      </div>
-
       {/* ─── Row 2: 3 Equal Cards (Chart · Channels · AI Health) ──────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col min-h-[300px] md:col-span-2 lg:col-span-1 [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
@@ -658,10 +598,67 @@ export default function Analytics() {
         </div>
       </div>
 
-      {/* ─── Row 3: 2 Cards (64% Top Products, 36% Recent Activity) ─────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-[64fr_36fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+      {/* ─── Row 3: 3 Cards (Top Products · Digest · Due+Activity) ──────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-[50fr_25fr_25fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col h-[400px] lg:h-[560px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
           <TopProductsCard products={topProductsList} />
+        </div>
+
+        {/* Compact digest column */}
+        <div className="min-w-0 rounded-2xl border border-border bg-surface p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-13 font-semibold text-text">Activity Snapshot</h3>
+              <p className="text-11 text-text-muted mt-0.5">
+                Last {digestQuery.data?.digest.windowHours ?? 4}h
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => void digestQuery.refetch()}
+                disabled={digestQuery.isFetching}
+                title="Refresh"
+                className="p-1.5 rounded-lg border border-border hover:bg-surface-muted transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={12} className={digestQuery.isFetching ? "animate-spin text-text-muted" : "text-text-muted"} />
+              </button>
+              <button
+                onClick={() => void handleSendDigest()}
+                disabled={sendingDigest}
+                title="Send digest notification now"
+                className="p-1.5 rounded-lg border border-border hover:bg-surface-muted transition cursor-pointer disabled:opacity-50"
+              >
+                <Bell size={12} className="text-text-muted" />
+              </button>
+            </div>
+          </div>
+
+          {digestQuery.isLoading ? (
+            <div className="grid grid-cols-2 gap-2 animate-pulse flex-1">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-14 rounded-xl bg-surface-muted" />
+              ))}
+            </div>
+          ) : digestQuery.data ? (
+            <div className="grid grid-cols-2 gap-2 flex-1 content-start">
+              {[
+                { label: "New DMs", value: digestQuery.data.digest.newDmsCount, color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500/8" },
+                { label: "AI Replies", value: digestQuery.data.digest.aiRepliedCount, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/8" },
+                { label: "Escalated", value: digestQuery.data.digest.escalatedCount, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/8" },
+                { label: "Open Esc.", value: digestQuery.data.digest.openEscalationsCount, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/8" },
+                { label: "Unreplied", value: digestQuery.data.digest.notRepliedCount, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/8" },
+                { label: "Active Leads", value: digestQuery.data.digest.leadsActiveCount, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/8" },
+                { label: "Customers", value: digestQuery.data.digest.customersActiveCount, color: "text-indigo-600 dark:text-indigo-400", bg: "bg-indigo-500/8" },
+              ].map((stat) => (
+                <div key={stat.label} className={`rounded-xl p-2.5 ${stat.bg} flex flex-col gap-0.5`}>
+                  <span className="text-11 font-medium text-text-muted leading-tight">{stat.label}</span>
+                  <span className={`text-20 font-bold font-['Outfit',sans-serif] leading-none ${stat.color}`}>{stat.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-12 text-text-muted text-center py-4">No data.</p>
+          )}
         </div>
 
         <div className="min-w-0 flex flex-col gap-4 lg:h-auto lg:[contain:size] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
