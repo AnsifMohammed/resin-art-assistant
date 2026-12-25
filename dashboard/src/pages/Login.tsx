@@ -116,6 +116,12 @@ export default function Login() {
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [pendingSession, setPendingSession] = useState<PendingSession | null>(null);
 
+  // Emergency reset state
+  const [showEmergencyReset, setShowEmergencyReset] = useState(false);
+  const [emergencyEmail, setEmergencyEmail] = useState("");
+  const [emergencyResetLoading, setEmergencyResetLoading] = useState(false);
+  const [emergencyResetSent, setEmergencyResetSent] = useState(false);
+
   useEffect(() => {
     document.title =
       step === "credentials"
@@ -150,6 +156,23 @@ export default function Login() {
     setError(null);
     setLoading(false);
     setSetupLoading(false);
+    setShowEmergencyReset(false);
+    setEmergencyEmail("");
+    setEmergencyResetSent(false);
+  }
+
+  async function handleEmergencyReset() {
+    if (!emergencyEmail) return;
+    setEmergencyResetLoading(true);
+    try {
+      await authApi.requestEmergencyReset(emergencyEmail);
+      setEmergencyResetSent(true);
+    } catch {
+      // Always show success to prevent enumeration
+      setEmergencyResetSent(true);
+    } finally {
+      setEmergencyResetLoading(false);
+    }
   }
 
   async function beginMfaSetup(token: string) {
@@ -641,6 +664,41 @@ export default function Login() {
                 >
                   {useRecoveryCode ? "Use authenticator app code instead" : "Lost your phone? Use a backup code"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmergencyReset(true)}
+                  className="text-[12px] text-stone-400 dark:text-[#64748B] hover:text-stone-600 dark:hover:text-[#94A3B8] hover:underline cursor-pointer"
+                >
+                  Used all backup codes? Request emergency reset
+                </button>
+                {showEmergencyReset && (
+                  <div className="mt-2 p-3 rounded-[10px] bg-stone-50 dark:bg-[#1A2335] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] flex flex-col gap-3">
+                    <p className="text-[12px] text-stone-600 dark:text-[#94A3B8]">
+                      Enter your account email and we'll send a one-time reset link. The link expires in 15 minutes.
+                    </p>
+                    <input
+                      type="email"
+                      value={emergencyEmail}
+                      onChange={(e) => setEmergencyEmail(e.target.value)}
+                      placeholder="your@email.com"
+                      className="w-full h-[40px] px-3 rounded-[8px] text-[13px] bg-white dark:bg-[#111827] border border-stone-200 dark:border-[rgba(255,255,255,0.08)] text-stone-900 dark:text-[#F1F5F9] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-[#F59E0B] transition"
+                    />
+                    {emergencyResetSent ? (
+                      <p className="text-[12px] text-emerald-600 dark:text-emerald-400 font-medium">
+                        If that email matches an account with 2FA enabled, we've sent a reset link. Check your inbox.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!emergencyEmail || emergencyResetLoading}
+                        onClick={() => void handleEmergencyReset()}
+                        className="h-[36px] rounded-[8px] bg-stone-800 dark:bg-[#1E293B] text-white text-[13px] font-medium transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {emergencyResetLoading ? "Sending..." : "Send reset link"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={resetToCredentials}

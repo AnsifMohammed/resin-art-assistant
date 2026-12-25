@@ -23,6 +23,7 @@ import Expenses from "./pages/Expenses.tsx";
 import UserManagement from "./pages/UserManagement.tsx";
 import Settings from "./pages/Settings.tsx";
 import StaffChat from "./pages/StaffChat.tsx";
+import MfaRecovery from "./pages/MfaRecovery.tsx";
 
 const SentryRoutes = Sentry.withSentryReactRouterV7Routing(Routes);
 
@@ -56,6 +57,7 @@ export default function App() {
     <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
       <SentryRoutes>
         <Route path="/login" element={<Login />} />
+        <Route path="/mfa-recovery" element={<MfaRecovery />} />
         <Route path="/pay/:id" element={<PublicPaymentPage />} />
 
         <Route element={<RequireAuth />}>
@@ -74,10 +76,10 @@ export default function App() {
               <Route path="/expenses" element={<Expenses />} />
               <Route path="/audit-log" element={<AuditLog />} />
               <Route path="/users" element={<UserManagement />} />
-              <Route path="/settings" element={<Settings />} />
             </Route>
 
             {/* Staff + Admin routes */}
+            <Route path="/settings" element={<Settings />} />
             <Route path="/escalations" element={<Escalations />} />
             <Route path="/conversations/:id" element={<StaffChat />} />
 

@@ -16,8 +16,10 @@ import {
   hashRecoveryCodes,
   verifyTotpCode,
 } from "../lib/mfa.ts";
-import { loginEmailRatelimit, loginRatelimit } from "../lib/redis.ts";
+import { config } from "../config.ts";
+import { loginEmailRatelimit, loginRatelimit, redis } from "../lib/redis.ts";
 import { authenticate, type JwtPayload } from "../middleware/authenticate.ts";
+import { sendEmergencyReset } from "../services/email.ts";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -563,6 +565,135 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         recoveryCodesRemaining: Array.isArray(user.mfaRecoveryCodes) ? user.mfaRecoveryCodes.length : 0,
       },
     };
+  });
+
+  // POST /auth/mfa/disable — authenticated: disable own 2FA with password confirmation
+  app.post("/auth/mfa/disable", { preHandler: [authenticate] }, async (request) => {
+    const { password } = z.object({ password: z.string().min(1) }).parse(request.body);
+    const { sub, businessId } = request.user;
+
+    const [user] = await db.select().from(users).where(and(eq(users.id, sub), eq(users.businessId, businessId)));
+    if (!user) throw new AppError(404, "User not found", "NOT_FOUND");
+    if (!user.mfaEnabled) throw new AppError(400, "2FA is not enabled", "MFA_NOT_ENABLED");
+
+    const valid = await argon2.verify(user.passwordHash, password);
+    if (!valid) throw new AppError(401, "Incorrect password", "INVALID_PASSWORD");
+
+    await db.update(users).set({
+      mfaEnabled: false,
+      mfaSecretEncrypted: null,
+      mfaRecoveryCodes: [],
+      mfaEnabledAt: null,
+      mfaLastUsedCounter: null,
+    }).where(eq(users.id, sub));
+
+    await db.insert(auditLog).values({
+      businessId,
+      actorId: sub,
+      actorType: user.role,
+      action: "mfa_disabled_self",
+      details: { email: user.email },
+    });
+
+    return { ok: true };
+  });
+
+  // POST /auth/mfa/emergency-reset — public: send reset link by email
+  app.post("/auth/mfa/emergency-reset", async (request, reply) => {
+    const { email } = z.object({ email: z.string().trim().toLowerCase().pipe(z.email()) }).parse(request.body);
+
+    // Rate limit by email to prevent abuse
+    const emailLimit = await loginEmailRatelimit.limit(email);
+    if (!emailLimit.success) {
+      reply.header("Retry-After", String(Math.ceil((emailLimit.reset - Date.now()) / 1000)));
+      throw new AppError(429, "Too many requests. Try again later.", "RATE_LIMITED");
+    }
+
+    // Look up user silently — always return ok to prevent enumeration
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    if (user && user.mfaEnabled) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const token = ((request.server as FastifyInstance).jwt.sign as any)(
+        { sub: user.id, businessId: user.businessId, purpose: "mfa_emergency_reset" },
+        { expiresIn: "15m" }
+      ) as string;
+      await sendEmergencyReset({ to: user.email, name: user.name ?? user.email, token, dashboardUrl: config.DASHBOARD_URL });
+    }
+
+    return { ok: true };
+  });
+
+  // POST /auth/mfa/emergency-reset/confirm — public: consume reset link and disable 2FA
+  app.post("/auth/mfa/emergency-reset/confirm", async (request) => {
+    const { token } = z.object({ token: z.string().min(1) }).parse(request.body);
+
+    let payload: { sub: string; businessId: string; purpose: string };
+    try {
+      payload = (request.server as FastifyInstance).jwt.verify(token) as typeof payload;
+    } catch {
+      throw new AppError(400, "Invalid or expired reset link", "INVALID_TOKEN");
+    }
+
+    if (payload.purpose !== "mfa_emergency_reset") {
+      throw new AppError(400, "Invalid token purpose", "INVALID_TOKEN");
+    }
+
+    // Prevent replay: check if token was already used
+    const usedKey = `mfa_er_used:${token}`;
+    const alreadyUsed = await redis.get(usedKey);
+    if (alreadyUsed) throw new AppError(400, "This reset link has already been used", "TOKEN_ALREADY_USED");
+
+    const [user] = await db.select().from(users).where(eq(users.id, payload.sub));
+    if (!user) throw new AppError(404, "User not found", "NOT_FOUND");
+
+    await db.update(users).set({
+      mfaEnabled: false,
+      mfaSecretEncrypted: null,
+      mfaRecoveryCodes: [],
+      mfaEnabledAt: null,
+      mfaLastUsedCounter: null,
+    }).where(eq(users.id, payload.sub));
+
+    // Mark token as used (20 min TTL)
+    await redis.setex(usedKey, 1200, "1");
+
+    await db.insert(auditLog).values({
+      businessId: payload.businessId,
+      actorId: payload.sub,
+      actorType: "system",
+      action: "mfa_emergency_reset",
+      details: { email: user.email },
+    });
+
+    return { ok: true };
+  });
+
+  // POST /auth/change-password — authenticated: change own password
+  app.post("/auth/change-password", { preHandler: [authenticate] }, async (request) => {
+    const { currentPassword, newPassword } = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8, "New password must be at least 8 characters"),
+    }).parse(request.body);
+
+    const { sub, businessId } = request.user;
+    const [user] = await db.select().from(users).where(and(eq(users.id, sub), eq(users.businessId, businessId)));
+    if (!user) throw new AppError(404, "User not found", "NOT_FOUND");
+
+    const valid = await argon2.verify(user.passwordHash, currentPassword);
+    if (!valid) throw new AppError(401, "Current password is incorrect", "INVALID_PASSWORD");
+
+    const newHash = await argon2.hash(newPassword, { type: argon2.argon2id });
+    await db.update(users).set({ passwordHash: newHash }).where(eq(users.id, sub));
+
+    await db.insert(auditLog).values({
+      businessId,
+      actorId: sub,
+      actorType: user.role,
+      action: "password_changed",
+      details: {},
+    });
+
+    return { ok: true };
   });
 
   app.post("/auth/logout", async () => {

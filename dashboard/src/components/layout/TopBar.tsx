@@ -16,6 +16,7 @@ import {
   Send,
   KeyRound,
   ShieldCheck,
+  ShieldOff,
 } from "lucide-react";
 import { cn } from "../../lib/cn.ts";
 import { useAuth } from "../../context/AuthContext.tsx";
@@ -29,6 +30,7 @@ import { customerLabel, formatRelative } from "../../lib/format.ts";
 import { Avatar } from "../shared/Avatar.tsx";
 import { ChannelIcon } from "../shared/ChannelIcon.tsx";
 import { RoleBadge } from "../shared/StatusBadge.tsx";
+import { DisableMfaModal } from "../auth/DisableMfaModal.tsx";
 import { EnableMfaModal } from "../auth/EnableMfaModal.tsx";
 import { RegenerateRecoveryCodesModal } from "../auth/RegenerateRecoveryCodesModal.tsx";
 import type { AutomationControl } from "./AppShell.tsx";
@@ -518,6 +520,7 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
   const [enableMfaModalOpen, setEnableMfaModalOpen] = useState(false);
+  const [disableMfaModalOpen, setDisableMfaModalOpen] = useState(false);
 
   const currentPath = location.pathname;
   const pageMeta = PAGE_TITLES[currentPath] ?? {
@@ -667,24 +670,39 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
                   <span>Set up 2FA</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    setRecoveryModalOpen(true);
-                  }}
-                  className="w-full mt-2 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-text hover:bg-surface-muted transition cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <KeyRound size={14} className="text-text-muted" />
-                    <span>2FA backup codes</span>
-                  </span>
-                  {typeof user?.recoveryCodesRemaining === "number" && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-muted text-text-muted border border-border">
-                      {user.recoveryCodesRemaining} left
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      setRecoveryModalOpen(true);
+                    }}
+                    className="w-full mt-2 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-text hover:bg-surface-muted transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <KeyRound size={14} className="text-text-muted" />
+                      <span>2FA backup codes</span>
                     </span>
+                    {typeof user?.recoveryCodesRemaining === "number" && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-muted text-text-muted border border-border">
+                        {user.recoveryCodesRemaining} left
+                      </span>
+                    )}
+                  </button>
+                  {user?.mfaEnabled === true && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarMenuOpen(false);
+                        setDisableMfaModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                    >
+                      <ShieldOff size={14} />
+                      <span>Disable 2FA</span>
+                    </button>
                   )}
-                </button>
+                </>
               )}
 
               {/* Log Out */}
@@ -716,6 +734,12 @@ export function TopBar({ onOpenSearch, automation }: TopBarProps) {
         onClose={() => setEnableMfaModalOpen(false)}
         onEnabled={() => window.location.reload()}
         email={user?.email}
+      />
+
+      <DisableMfaModal
+        open={disableMfaModalOpen}
+        onClose={() => setDisableMfaModalOpen(false)}
+        onDisabled={() => window.location.reload()}
       />
     </header>
   );

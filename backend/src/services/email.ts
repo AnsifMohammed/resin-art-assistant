@@ -111,6 +111,36 @@ export interface IgCommentAlertOptions {
   dashboardUrl: string;
 }
 
+export async function sendEmergencyReset(opts: {
+  to: string;
+  name: string;
+  token: string;
+  dashboardUrl: string;
+}): Promise<void> {
+  const resetUrl = `${sanitizeHeader(opts.dashboardUrl)}/mfa-recovery?token=${encodeURIComponent(opts.token)}`;
+  if (!resend) {
+    logger.info({ to: opts.to, resetUrl }, "Emergency 2FA reset email (RESEND_API_KEY unset)");
+    return;
+  }
+  try {
+    await resend.emails.send({
+      from: welcomeFrom,
+      to: sanitizeHeader(opts.to),
+      subject: "Emergency 2FA reset — Saba Art",
+      html: `
+        <h2>Emergency Two-Factor Authentication Reset</h2>
+        <p>Hi ${escapeHtml(sanitizeHeader(opts.name))},</p>
+        <p>Someone requested an emergency reset of two-factor authentication for your account.</p>
+        <p>Click the link below to disable 2FA. This link expires in 15 minutes.</p>
+        <p><a href="${escapeHtml(resetUrl)}">Reset my 2FA &rarr;</a></p>
+        <p>If you did not request this, ignore this email. Your 2FA remains active.</p>
+      `,
+    });
+  } catch (err) {
+    logger.error({ err, to: opts.to }, "Failed to send emergency reset email via Resend");
+  }
+}
+
 export async function sendIgCommentAlert(opts: IgCommentAlertOptions): Promise<void> {
   const handle = opts.commenterUsername ? `@${opts.commenterUsername}` : "Instagram user";
   const subject = sanitizeHeader(`⚠️ Instagram comment needs attention: ${handle}`);

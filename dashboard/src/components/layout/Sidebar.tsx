@@ -79,6 +79,7 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
     name: "Workspace",
     items: [
       { to: "/escalations", label: "Escalations Queue", icon: AlertOctagon, badgeKey: "escalations" },
+      { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
 ];

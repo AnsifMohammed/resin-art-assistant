@@ -14,3 +14,7 @@ export const updateUser = (id: string, body: UpdateUserRequest) =>
 /** POST /users/:id/reset-mfa (admin only) — clears staff 2FA so they re-enroll on next login */
 export const resetUserMfa = (id: string) =>
   api.post<{ ok: true; user: UserResponse["user"] }>(`/users/${encodeURIComponent(id)}/reset-mfa`);
+
+/** PATCH /users/me — update own display name */
+export const updateMe = (name: string) =>
+  api.patch<{ user: UserResponse["user"] }>("/users/me", { name });

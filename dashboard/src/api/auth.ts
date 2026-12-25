@@ -37,6 +37,22 @@ export const startMfaEnable = (password: string) =>
 export const confirmMfaEnable = (code: string) =>
   api.post<{ recoveryCodes: string[] }>("/auth/mfa/enable/confirm", { code });
 
+/** POST /auth/mfa/disable — disable own 2FA (requires password) */
+export const disableMfa = (password: string) =>
+  api.post<{ ok: true }>("/auth/mfa/disable", { password });
+
+/** POST /auth/mfa/emergency-reset — request email link when locked out */
+export const requestEmergencyReset = (email: string) =>
+  api.post<{ ok: true }>("/auth/mfa/emergency-reset", { email }, { anonymous: true });
+
+/** POST /auth/mfa/emergency-reset/confirm — confirm emergency reset with token */
+export const confirmEmergencyReset = (token: string) =>
+  api.post<{ ok: true }>("/auth/mfa/emergency-reset/confirm", { token }, { anonymous: true });
+
+/** POST /auth/change-password */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  api.post<{ ok: true }>("/auth/change-password", { currentPassword, newPassword });
+
 /** GET /auth/me */
 export const me = (signal?: AbortSignal) => api.get<MeResponse>("/auth/me", undefined, signal);
 

@@ -39,6 +39,22 @@ const updateUserSchema = z.object({
 });
 
 export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  // PATCH /users/me — update own display name
+  app.patch("/users/me", { preHandler: [authenticate] }, async (request) => {
+    const { name } = z.object({ name: z.string().trim().min(1).max(100) }).parse(request.body);
+    const { sub, businessId } = request.user;
+
+    const [updated] = await db
+      .update(users)
+      .set({ name })
+      .where(and(eq(users.id, sub), eq(users.businessId, businessId)))
+      .returning();
+
+    if (!updated) throw new AppError(404, "User not found", "NOT_FOUND");
+
+    return { user: toPublicUser(updated) };
+  });
+
   // GET /users - List staff members only (never admins)
   app.get(
     "/users",
@@ -215,8 +231,8 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         throw new AppError(404, "User not found", "NOT_FOUND");
       }
 
-      if (targetUser.role === "admin") {
-        throw new AppError(403, "Cannot reset 2FA for an admin user", "FORBIDDEN");
+      if (targetUser.id === request.user.sub) {
+        throw new AppError(400, "Use /auth/mfa/disable to disable your own 2FA", "USE_SELF_DISABLE");
       }
 
       const [updated] = await db
