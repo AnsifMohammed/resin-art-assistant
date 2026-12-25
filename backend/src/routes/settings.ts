@@ -50,18 +50,30 @@ const windowAlertsSchema = z
   })
   .strict();
 
+const digestSettingsSchema = z.object({
+  enabled: z.boolean(),
+  intervalHours: z.union([z.literal(2), z.literal(4), z.literal(8), z.literal(12), z.literal(24)]),
+  skipIfEmpty: z.boolean(),
+  quietHoursEnabled: z.boolean(),
+  quietStart: z.string().regex(/^\d{2}:\d{2}$/).default("22:00"),
+  quietEnd: z.string().regex(/^\d{2}:\d{2}$/).default("07:00"),
+});
+
 type BusinessHours = z.infer<typeof businessHoursSchema>;
 type AwayMessage = z.infer<typeof awayMessageSchema>;
 type WindowAlerts = z.infer<typeof windowAlertsSchema>;
+type DigestSettings = z.infer<typeof digestSettingsSchema>;
 
 export const SETTINGS_DEFAULTS: {
   businessHours: BusinessHours;
   awayMessage: AwayMessage;
   windowAlerts: WindowAlerts;
+  digestSettings: DigestSettings;
 } = {
   businessHours: { enabled: false, open: "09:00", close: "21:00", days: [...DAYS] },
   awayMessage: { enabled: false, text: "Hi! We're closed right now 🌙 We'll reply as soon as we're back." },
   windowAlerts: { enabled: false, thresholdMinutes: 120, target: "push" },
+  digestSettings: { enabled: true, intervalHours: 4, skipIfEmpty: true, quietHoursEnabled: false, quietStart: "22:00", quietEnd: "07:00" },
 };
 
 /** API key → businesses.settings jsonb key. */
@@ -69,6 +81,7 @@ const STORAGE_KEYS = {
   businessHours: "business_hours",
   awayMessage: "away_message",
   windowAlerts: "window_alerts",
+  digestSettings: "digest_settings",
 } as const;
 type SectionKey = keyof typeof STORAGE_KEYS;
 
@@ -76,6 +89,7 @@ const SECTION_SCHEMAS = {
   businessHours: businessHoursSchema,
   awayMessage: awayMessageSchema,
   windowAlerts: windowAlertsSchema,
+  digestSettings: digestSettingsSchema,
 } as const;
 
 /** PATCH body: every section optional; a section may be partial (merged onto the current value). */
@@ -101,6 +115,18 @@ const patchSettingsSchema = z
       .partial()
       .strict()
       .optional(),
+    digestSettings: z
+      .object({
+        enabled: z.boolean(),
+        intervalHours: z.union([z.literal(2), z.literal(4), z.literal(8), z.literal(12), z.literal(24)]),
+        skipIfEmpty: z.boolean(),
+        quietHoursEnabled: z.boolean(),
+        quietStart: z.string().regex(/^\d{2}:\d{2}$/),
+        quietEnd: z.string().regex(/^\d{2}:\d{2}$/),
+      })
+      .partial()
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update");
@@ -122,6 +148,7 @@ function readSections(stored: Record<string, unknown>) {
     businessHours: { ...businessHours, days: sortDays(businessHours.days) },
     awayMessage: readSection(stored, "awayMessage"),
     windowAlerts: readSection(stored, "windowAlerts"),
+    digestSettings: readSection(stored, "digestSettings"),
   };
 }
 

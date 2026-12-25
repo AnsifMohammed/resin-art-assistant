@@ -5,6 +5,7 @@ import {
   MessageCircle,
   Clock,
   Bell,
+  BellRing,
   BarChart3,
   Palette,
   CheckCircle2,
@@ -34,6 +35,7 @@ import { StaffPerformanceCard } from "../components/analytics/StaffPerformanceCa
 import { EnableMfaModal } from "../components/auth/EnableMfaModal.tsx";
 import { DisableMfaModal } from "../components/auth/DisableMfaModal.tsx";
 import { usePause, useSettings, useUpdateSettings } from "../hooks/useSettings.ts";
+import { updateSettings } from "../api/settings.ts";
 import { useAnalytics } from "../hooks/useAnalytics.ts";
 import { ApiError } from "../api/client.ts";
 import { changePassword } from "../api/auth.ts";
@@ -46,6 +48,7 @@ import type {
   BusinessHoursSettings,
   ChannelStatus,
   ChannelType,
+  DigestSettings,
   SettingsPatchRequest,
   SettingsResponse,
   Weekday,
@@ -59,6 +62,7 @@ type SettingsSection =
   | "instagram"
   | "hours"
   | "window"
+  | "digest"
   | "stats"
   | "team"
   | "appearance"
@@ -316,6 +320,7 @@ const ADMIN_NAV_ITEMS: NavItemDef[] = [
   { id: "instagram", label: "Instagram", icon: InstagramIcon as ComponentType<{ size?: number; className?: string }>, description: "Direct message connection" },
   { id: "hours", label: "Business Hours", icon: Clock, description: "Open hours & away message" },
   { id: "window", label: "Window Alerts", icon: Bell, description: "24h messaging window alerts" },
+  { id: "digest", label: "Digest & Alerts", icon: BellRing, description: "Push notification schedule" },
   { id: "stats", label: "Statistics", icon: BarChart3, description: "Message & reply counts" },
   { id: "team", label: "Team", icon: Users, description: "Staff reply performance" },
 ];
@@ -380,6 +385,41 @@ export default function Settings() {
 
   const waChannel = settings.data?.channels.find((c) => c.type === "whatsapp");
   const igChannel = settings.data?.channels.find((c) => c.type === "instagram");
+
+  // ── Digest section state ────────────────────────────────────────────────────
+  const DIGEST_DEFAULTS: DigestSettings = {
+    enabled: true,
+    intervalHours: 4,
+    skipIfEmpty: true,
+    quietHoursEnabled: false,
+    quietStart: "22:00",
+    quietEnd: "07:00",
+  };
+
+  const digestSettings: DigestSettings = settings.data?.digestSettings ?? DIGEST_DEFAULTS;
+  const [digestDraft, setDigestDraft] = useState<DigestSettings | null>(null);
+  const digestForm = digestDraft ?? digestSettings;
+  const digestDirty = digestDraft !== null;
+  const [digestSaving, setDigestSaving] = useState(false);
+
+  function patchDigest(patch: Partial<DigestSettings>) {
+    setDigestDraft((prev) => ({ ...(prev ?? digestSettings), ...patch }));
+  }
+
+  async function saveDigest() {
+    if (!digestDraft) return;
+    setDigestSaving(true);
+    try {
+      await updateSettings({ digestSettings: digestDraft });
+      setDigestDraft(null);
+      toast.success("Digest settings saved");
+      await settings.refetch();
+    } catch {
+      toast.error("Failed to save digest settings");
+    } finally {
+      setDigestSaving(false);
+    }
+  }
 
   // ── Account section state ───────────────────────────────────────────────────
   const [nameValue, setNameValue] = useState(user?.name ?? "");
@@ -887,7 +927,109 @@ export default function Settings() {
               </div>
             )}
 
-            {/* Section 6: Message Statistics */}
+            {/* Section 6: Digest & Alerts */}
+            {activeSection === "digest" && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-border bg-surface p-5">
+                  <div className="flex items-start justify-between gap-3 mb-5">
+                    <div>
+                      <h2 className="text-15 font-semibold text-text">Digest & Push Alerts</h2>
+                      <p className="text-13 text-text-muted mt-0.5">Control how often activity summaries are pushed to your devices.</p>
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <span className="text-13 font-medium text-text">{digestForm.enabled ? "On" : "Off"}</span>
+                      <div
+                        onClick={() => patchDigest({ enabled: !digestForm.enabled })}
+                        className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer ${digestForm.enabled ? "bg-emerald-500" : "bg-surface-muted border border-border"}`}
+                      >
+                        <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${digestForm.enabled ? "translate-x-5" : "translate-x-1"}`} />
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className={`space-y-5 ${!digestForm.enabled ? "opacity-40 pointer-events-none" : ""}`}>
+                    {/* Interval */}
+                    <div>
+                      <label className="block text-13 font-medium text-text mb-2">Send every</label>
+                      <div className="flex flex-wrap gap-2">
+                        {([2, 4, 8, 12, 24] as const).map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() => patchDigest({ intervalHours: h })}
+                            className={`px-4 py-2 rounded-lg text-13 font-semibold border transition cursor-pointer ${
+                              digestForm.intervalHours === h
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "border-border bg-surface-muted text-text hover:bg-surface"
+                            }`}
+                          >
+                            {h === 24 ? "Daily" : `${h}h`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Skip if empty */}
+                    <div className="flex items-center justify-between p-4 rounded-xl bg-surface-muted border border-border">
+                      <div>
+                        <p className="text-13 font-medium text-text">Skip if no activity</p>
+                        <p className="text-12 text-text-muted mt-0.5">Don't send a push if there are no new messages or escalations.</p>
+                      </div>
+                      <div
+                        onClick={() => patchDigest({ skipIfEmpty: !digestForm.skipIfEmpty })}
+                        className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${digestForm.skipIfEmpty ? "bg-emerald-500" : "bg-surface-muted border border-border"}`}
+                      >
+                        <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${digestForm.skipIfEmpty ? "translate-x-5" : "translate-x-1"}`} />
+                      </div>
+                    </div>
+
+                    {/* Quiet hours */}
+                    <div className="p-4 rounded-xl bg-surface-muted border border-border space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-13 font-medium text-text">Quiet hours</p>
+                          <p className="text-12 text-text-muted mt-0.5">Pause digest alerts during these hours (IST).</p>
+                        </div>
+                        <div
+                          onClick={() => patchDigest({ quietHoursEnabled: !digestForm.quietHoursEnabled })}
+                          className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${digestForm.quietHoursEnabled ? "bg-emerald-500" : "bg-surface-muted border border-border"}`}
+                        >
+                          <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow transition-transform ${digestForm.quietHoursEnabled ? "translate-x-5" : "translate-x-1"}`} />
+                        </div>
+                      </div>
+                      {digestForm.quietHoursEnabled && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <div className="flex-1">
+                            <label className="block text-12 text-text-muted mb-1">From</label>
+                            <input type="time" value={digestForm.quietStart} onChange={(e) => patchDigest({ quietStart: e.target.value })}
+                              className="w-full h-9 px-3 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                          </div>
+                          <span className="text-text-muted text-13 mt-4">to</span>
+                          <div className="flex-1">
+                            <label className="block text-12 text-text-muted mb-1">Until</label>
+                            <input type="time" value={digestForm.quietEnd} onChange={(e) => patchDigest({ quietEnd: e.target.value })}
+                              className="w-full h-9 px-3 rounded-lg border border-border bg-surface text-13 text-text focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {digestDirty && (
+                    <div className="flex items-center justify-end gap-3 mt-5 pt-4 border-t border-border">
+                      <button onClick={() => setDigestDraft(null)} className="h-9 px-4 rounded-lg border border-border text-13 font-medium text-text hover:bg-surface-muted transition cursor-pointer">
+                        Discard
+                      </button>
+                      <button onClick={() => void saveDigest()} disabled={digestSaving} className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-13 font-semibold disabled:opacity-50 transition cursor-pointer">
+                        {digestSaving ? "Saving…" : "Save changes"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Section 7: Message Statistics */}
             {activeSection === "stats" && (
               <div className="p-6 rounded-2xl border border-border bg-surface space-y-6">
                 <div className="flex items-center justify-between gap-4 pb-3 border-b border-border">

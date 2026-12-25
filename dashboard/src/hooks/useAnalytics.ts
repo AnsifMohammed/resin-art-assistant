@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { getAnalytics } from "../api/analytics.ts";
+import { getAnalytics, getDigest } from "../api/analytics.ts";
 import { queryKeys } from "../lib/queryKeys.ts";
 import type { AnalyticsParams } from "../types/index.ts";
 
@@ -11,5 +11,15 @@ export function useAnalytics(params: AnalyticsParams = {}) {
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  });
+}
+
+/** Admin only: GET /analytics/digest?hours=N — live activity snapshot, auto-refreshes every 5 min. */
+export function useDigest(hours = 4) {
+  return useQuery({
+    queryKey: ["analytics", "digest", hours],
+    queryFn: () => getDigest(hours),
+    refetchInterval: 5 * 60 * 1000, // auto-refresh every 5 min
+    staleTime: 2 * 60 * 1000,
   });
 }

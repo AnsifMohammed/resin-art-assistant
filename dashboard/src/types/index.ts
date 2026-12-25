@@ -605,6 +605,28 @@ export interface WindowAlertSettings {
   target: "push" | "whatsapp";
 }
 
+export interface DigestSettings {
+  enabled: boolean;
+  intervalHours: 2 | 4 | 8 | 12 | 24;
+  skipIfEmpty: boolean;
+  quietHoursEnabled: boolean;
+  quietStart: string; // "HH:MM"
+  quietEnd: string;   // "HH:MM"
+}
+
+export interface DigestSummary {
+  businessId: string;
+  windowHours: number;
+  notRepliedCount: number;
+  newDmsCount: number;
+  aiRepliedCount: number;
+  escalatedCount: number;
+  openEscalationsCount: number;
+  leadsActiveCount: number;
+  customersActiveCount: number;
+  generatedAt: string;
+}
+
 export interface SettingsResponse {
   paused: boolean;
   channels: ChannelStatus[];
@@ -612,6 +634,7 @@ export interface SettingsResponse {
   businessHours?: BusinessHoursSettings;
   awayMessage?: AwayMessageSettings;
   windowAlerts?: WindowAlertSettings;
+  digestSettings?: DigestSettings;
 }
 
 /** PATCH /settings (partial) → full SettingsResponse. */
@@ -619,6 +642,7 @@ export interface SettingsPatchRequest {
   businessHours?: BusinessHoursSettings;
   awayMessage?: AwayMessageSettings;
   windowAlerts?: WindowAlertSettings;
+  digestSettings?: DigestSettings;
 }
 
 export interface PauseRequest {

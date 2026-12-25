@@ -90,23 +90,58 @@ export async function computeBusinessDigest(
   };
 }
 
+function isInQuietHours(now: string, start: string, end: string): boolean {
+  if (start <= end) return now >= start && now < end;
+  // overnight range e.g. 22:00–07:00
+  return now >= start || now < end;
+}
+
 /** Run the periodic cron digest across all businesses and alert admins/staff. */
 export async function runPeriodicDigest(windowHours = 4): Promise<DigestSummary[]> {
-  const allBusinesses = await db.select({ id: businesses.id, name: businesses.name }).from(businesses);
+  const allBusinesses = await db
+    .select({ id: businesses.id, name: businesses.name, settings: businesses.settings })
+    .from(businesses);
   const summaries: DigestSummary[] = [];
 
   for (const biz of allBusinesses) {
     try {
-      const summary = await computeBusinessDigest(biz.id, windowHours);
+      // Read per-business digest configuration
+      const rawSettings = (biz.settings as Record<string, unknown>) || {};
+      const digestRaw = rawSettings["digest_settings"] as Record<string, unknown> | undefined;
+      const digestCfg = {
+        enabled: digestRaw?.enabled !== false,
+        intervalHours: Number(digestRaw?.intervalHours ?? windowHours),
+        skipIfEmpty: digestRaw?.skipIfEmpty !== false,
+        quietHoursEnabled: Boolean(digestRaw?.quietHoursEnabled ?? false),
+        quietStart: String(digestRaw?.quietStart ?? "22:00"),
+        quietEnd: String(digestRaw?.quietEnd ?? "07:00"),
+      };
+
+      if (!digestCfg.enabled) {
+        logger.info({ businessId: biz.id }, "Skipping digest — disabled for this business");
+        continue;
+      }
+
+      if (digestCfg.quietHoursEnabled) {
+        const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+        const hhmm = `${String(nowIST.getUTCHours()).padStart(2, "0")}:${String(nowIST.getUTCMinutes()).padStart(2, "0")}`;
+        if (isInQuietHours(hhmm, digestCfg.quietStart, digestCfg.quietEnd)) {
+          logger.info({ businessId: biz.id, hhmm }, "Skipping digest — quiet hours");
+          continue;
+        }
+      }
+
+      const summary = await computeBusinessDigest(biz.id, digestCfg.intervalHours);
       summaries.push(summary);
 
-      const hasActivity =
-        summary.notRepliedCount > 0 ||
-        summary.newDmsCount > 0 ||
-        summary.aiRepliedCount > 0 ||
-        summary.openEscalationsCount > 0;
-
-      if (!hasActivity) continue;
+      if (digestCfg.skipIfEmpty) {
+        const hasActivity =
+          summary.newDmsCount > 0 || summary.escalatedCount > 0 || summary.notRepliedCount > 0;
+        if (!hasActivity) {
+          logger.info({ businessId: biz.id }, "Skipping digest — no activity");
+          continue;
+        }
+      }
 
       const body = [
         `Not replied: ${summary.notRepliedCount}`,
@@ -137,7 +172,7 @@ export async function runPeriodicDigest(windowHours = 4): Promise<DigestSummary[
               },
             },
             {
-              title: `📊 ${biz.name} — ${windowHours}h Activity Alert`,
+              title: `📊 ${biz.name} — ${digestCfg.intervalHours}h Activity Alert`,
               body,
               url: `${config.DASHBOARD_URL}/inbox`,
             },

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
+import relativeTime from "dayjs/plugin/relativeTime";
 import {
   Download,
   Calendar,
@@ -14,13 +15,17 @@ import {
   Users,
   Search,
   ExternalLink,
+  Bell,
 } from "lucide-react";
+
+dayjs.extend(relativeTime);
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext.tsx";
 import { StatCard, type StatCardProps } from "../components/shared/StatCard.tsx";
 import { SegmentedControl } from "../components/shared/SegmentedControl.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
-import { useAnalytics } from "../hooks/useAnalytics.ts";
+import { useAnalytics, useDigest } from "../hooks/useAnalytics.ts";
+import { sendDigestNow } from "../api/analytics.ts";
 import { formatDuration } from "../lib/format.ts";
 import { escalationReasonLabel } from "../lib/escalationReasons.ts";
 import type { AnalyticsTrend } from "../types/index.ts";
@@ -132,6 +137,22 @@ export default function Analytics() {
   const [customEndDate, setCustomEndDate] = useState(() => dayjs().format("YYYY-MM-DD"));
   const [showPersonModal, setShowPersonModal] = useState(false);
   const [personSearch, setPersonSearch] = useState("");
+
+  // Digest snapshot
+  const digestQuery = useDigest(4);
+  const [sendingDigest, setSendingDigest] = useState(false);
+
+  async function handleSendDigest() {
+    setSendingDigest(true);
+    try {
+      await sendDigestNow();
+      toast.success("Digest push sent to all subscribed devices");
+    } catch {
+      toast.error("Failed to send digest");
+    } finally {
+      setSendingDigest(false);
+    }
+  }
 
   // Active channel ("all" | "whatsapp" | "instagram")
   const rawChannel = searchParams.get("channel");
@@ -543,6 +564,66 @@ export default function Analytics() {
           icon={<AlertTriangle className="w-3.5 h-3.5" />}
           onClick={() => navigate("/escalations")}
         />
+      </div>
+
+      {/* ─── Live Activity Snapshot card ─────────────────────────────────── */}
+      <div className="rounded-2xl border border-border bg-surface p-5 shrink-0">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-15 font-semibold text-text">Live Activity Snapshot</h2>
+            <p className="text-12 text-text-muted mt-0.5">
+              Last {digestQuery.data?.digest.windowHours ?? 4} hours
+              {digestQuery.data?.digest.generatedAt && (
+                <> · Updated {dayjs(digestQuery.data.digest.generatedAt).fromNow()}</>
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => void digestQuery.refetch()}
+              disabled={digestQuery.isFetching}
+              title="Refresh"
+              className="p-2 rounded-lg border border-border hover:bg-surface-muted transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={digestQuery.isFetching ? "animate-spin text-text-muted" : "text-text-muted"} />
+            </button>
+            <button
+              onClick={() => void handleSendDigest()}
+              disabled={sendingDigest}
+              className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-12 font-semibold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <Bell size={12} />
+              {sendingDigest ? "Sending…" : "Send now"}
+            </button>
+          </div>
+        </div>
+
+        {digestQuery.isLoading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-pulse">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-16 rounded-xl bg-surface-muted" />
+            ))}
+          </div>
+        ) : digestQuery.data ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: "New DMs", value: digestQuery.data.digest.newDmsCount, color: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500/8" },
+              { label: "AI Replies", value: digestQuery.data.digest.aiRepliedCount, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/8" },
+              { label: "Escalated", value: digestQuery.data.digest.escalatedCount, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/8" },
+              { label: "Open Escalations", value: digestQuery.data.digest.openEscalationsCount, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/8" },
+              { label: "Unreplied", value: digestQuery.data.digest.notRepliedCount, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/8" },
+              { label: "Active Leads", value: digestQuery.data.digest.leadsActiveCount, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/8" },
+              { label: "Active Customers", value: digestQuery.data.digest.customersActiveCount, color: "text-indigo-600 dark:text-indigo-400", bg: "bg-indigo-500/8" },
+            ].map((stat) => (
+              <div key={stat.label} className={`rounded-xl p-3.5 ${stat.bg} flex flex-col gap-1`}>
+                <span className="text-12 font-medium text-text-muted">{stat.label}</span>
+                <span className={`text-24 font-bold font-['Outfit',sans-serif] leading-none ${stat.color}`}>{stat.value}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-13 text-text-muted text-center py-6">Could not load digest data.</p>
+        )}
       </div>
 
       {/* ─── Row 2: 3 Equal Cards (Chart · Channels · AI Health) ──────────── */}
