@@ -599,7 +599,7 @@ export default function Analytics() {
       </div>
 
       {/* ─── Row 3: 3 Cards (Top Products · Digest · Due+Activity) ──────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-[50fr_25fr_25fr] gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 [@media(min-width:1024px)_and_(min-height:760px)]:flex-[50] [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
         <div className="min-w-0 flex flex-col h-[400px] lg:h-[560px] [@media(min-width:1024px)_and_(min-height:760px)]:h-auto [@media(min-width:1024px)_and_(min-height:760px)]:min-h-0">
           <TopProductsCard products={topProductsList} />
         </div>
