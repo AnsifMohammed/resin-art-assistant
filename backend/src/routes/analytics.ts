@@ -167,6 +167,8 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       const paidForOrder = sql`(select coalesce(sum(${payments.amount}), 0) from ${payments} where ${payments.orderId} = ${orders.id} and ${payments.status} = 'paid')`;
       const productRevenue = sql<number>`coalesce(sum(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::float8`;
 
+      // Run in two sequential batches to stay within Supabase's connection limit.
+      // Batch A: message + escalation stats (10 queries)
       const [
         msgStatsRows,
         prevMsgRows,
@@ -178,15 +180,6 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         orderRows,
         prevOrderRows,
         orderDailyRows,
-        orderByChannelRows,
-        topProductRows,
-        openEscRows,
-        windowRows,
-        orderStateRows,
-        byPersonRows,
-        staffPerformanceRows,
-        dueRows,
-        dueCountRows,
       ] = await Promise.all([
         // Messages in range: totals, replies by sender, delivery outcomes, unique people
         db
@@ -271,7 +264,20 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           .from(orders)
           .where(and(...salesIn(fromDate, toDate, true)))
           .groupBy(orderDayExpr),
+      ]);
 
+      // Batch B: orders detail + people + attention (9 queries)
+      const [
+        orderByChannelRows,
+        topProductRows,
+        openEscRows,
+        windowRows,
+        orderStateRows,
+        byPersonRows,
+        staffPerformanceRows,
+        dueRows,
+        dueCountRows,
+      ] = await Promise.all([
         // Revenue per channel (never channel-filtered)
         db
           .select({

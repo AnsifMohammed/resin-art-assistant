@@ -8,6 +8,7 @@ import { AppError } from "./errors.ts";
 // invalidateUserStatus() so it takes effect immediately on this instance;
 // other instances pick it up within CACHE_TTL_MS.
 const CACHE_TTL_MS = 30_000;
+const ERROR_TTL_MS = 5_000; // brief back-off when DB is unavailable
 
 interface UserStatus {
   exists: boolean;
@@ -16,22 +17,40 @@ interface UserStatus {
 }
 
 const cache = new Map<string, { status: UserStatus; expiresAt: number }>();
+// In-flight deduplication: reuse the same promise for concurrent lookups of the same userId
+const inflight = new Map<string, Promise<UserStatus>>();
 
 async function loadUserStatus(userId: string): Promise<UserStatus> {
   const cached = cache.get(userId);
   if (cached && cached.expiresAt > Date.now()) return cached.status;
 
-  const [row] = await db
+  // If a query is already running for this userId, reuse it instead of firing another
+  const existing = inflight.get(userId);
+  if (existing) return existing;
+
+  const promise = db
     .select({ active: users.active, businessId: users.businessId })
     .from(users)
-    .where(eq(users.id, userId));
+    .where(eq(users.id, userId))
+    .then(([row]) => {
+      const status: UserStatus = row
+        ? { exists: true, active: row.active === true, businessId: row.businessId ?? null }
+        : { exists: false, active: false, businessId: null };
+      cache.set(userId, { status, expiresAt: Date.now() + CACHE_TTL_MS });
+      return status;
+    })
+    .catch((err: unknown) => {
+      // Cache a "not found" stub briefly so rapid retries don't pile on the pool
+      const stub: UserStatus = { exists: false, active: false, businessId: null };
+      cache.set(userId, { status: stub, expiresAt: Date.now() + ERROR_TTL_MS });
+      throw err;
+    })
+    .finally(() => {
+      inflight.delete(userId);
+    });
 
-  const status: UserStatus = row
-    ? { exists: true, active: row.active === true, businessId: row.businessId ?? null }
-    : { exists: false, active: false, businessId: null };
-
-  cache.set(userId, { status, expiresAt: Date.now() + CACHE_TTL_MS });
-  return status;
+  inflight.set(userId, promise);
+  return promise;
 }
 
 export type UserStatusCheck =
