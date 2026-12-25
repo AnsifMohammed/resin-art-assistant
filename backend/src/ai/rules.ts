@@ -61,7 +61,11 @@ export function applyRules(decision: AiDecision, rawText: string): AiDecision {
     };
   }
 
-  if (decision.missing_facts.length > 0) {
+  // For custom orders and other catalogue intents, missing facts means the AI
+  // should ask the customer for more details — not hand off to a human.
+  // Only escalate on missing_facts when the intent itself can't gather them.
+  const canAskForMore = AUTO_REPLY_ALLOWED_INTENTS.includes(decision.intent);
+  if (decision.missing_facts.length > 0 && !canAskForMore) {
     return {
       ...decision,
       escalate: true,
