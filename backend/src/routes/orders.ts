@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
   auditLog,
+  businesses,
   channels,
   conversations,
   customers,
@@ -55,7 +56,7 @@ const createOrderSchema = z.object({
   fulfillmentType: z.enum(["pickup", "delivery"]).default("delivery"),
   invoiceType: z.enum(["gst", "normal"]).default("normal"),
   customerGstin: z.string().optional().nullable(),
-  gstRate: z.coerce.number().int().min(0).max(28).optional().default(0),
+  gstRate: z.coerce.number().min(0).max(100).optional().default(0),
   conversationId: z.string().optional().nullable(),
   shippingAddress: z.string().optional().nullable(),
   courier: z.string().optional().nullable(),
@@ -77,7 +78,7 @@ const updateOrderSchema = z.object({
   fulfillmentType: z.enum(["pickup", "delivery"]).optional(),
   invoiceType: z.enum(["gst", "normal"]).optional(),
   customerGstin: z.string().optional().nullable(),
-  gstRate: z.coerce.number().int().min(0).max(28).optional(),
+  gstRate: z.coerce.number().min(0).max(100).optional(),
   shippingAddress: z.string().optional().nullable(),
   courier: z.string().optional().nullable(),
   trackingId: z.string().optional().nullable(),
@@ -184,6 +185,27 @@ export function computeOrderPlaceholders(
   };
 }
 
+export function getPhoneVariants(phone: string): string[] {
+  const digits = phone.replace(/[^\d]/g, "");
+  const variants = new Set<string>([phone.trim()]);
+  if (digits.length === 10) {
+    variants.add(digits);
+    variants.add(`+91${digits}`);
+    variants.add(`91${digits}`);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    const local = digits.slice(2);
+    variants.add(digits);
+    variants.add(`+${digits}`);
+    variants.add(local);
+  } else if (digits.length === 13 && phone.startsWith("+91")) {
+    const local = digits.slice(2);
+    variants.add(digits);
+    variants.add(local);
+    variants.add(`91${local}`);
+  }
+  return [...variants];
+}
+
 export async function findOrCreateCustomerConversation(
   businessId: string,
   order: typeof orders.$inferSelect,
@@ -203,18 +225,11 @@ export async function findOrCreateCustomerConversation(
     }
 
     if (!customer && order.customerPhone) {
+      const variants = getPhoneVariants(order.customerPhone);
       const [c] = await db
         .select()
         .from(customers)
-        .where(and(eq(customers.handleOrPhone, order.customerPhone), eq(customers.businessId, businessId)));
-      customer = c;
-    }
-
-    if (!customer && order.customerName) {
-      const [c] = await db
-        .select()
-        .from(customers)
-        .where(and(ilike(customers.name, order.customerName), eq(customers.businessId, businessId)));
+        .where(and(inArray(customers.handleOrPhone, variants), eq(customers.businessId, businessId)));
       customer = c;
     }
 
@@ -826,7 +841,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const deliveryCharge = data.fulfillmentType === "pickup" ? 0 : (data.deliveryCharge ?? 0);
       const discountAmount = data.discountAmount ?? 0;
       const baseTotal = Math.max(0, subtotal + deliveryCharge - discountAmount);
-      const effectiveGstRate = data.invoiceType === "gst" ? (data.gstRate ?? 18) : 0;
+      const effectiveGstRate = data.invoiceType === "gst" ? (data.gstRate ?? 0) : 0;
       const gstAmount = effectiveGstRate > 0 ? Math.round((baseTotal * effectiveGstRate) / 100 * 100) / 100 : 0;
       const totalAmount = baseTotal + gstAmount;
 
@@ -848,7 +863,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             fulfillmentType: data.fulfillmentType,
             invoiceType: data.invoiceType,
             customerGstin: data.customerGstin?.trim() || null,
-            gstRate: effectiveGstRate,
+            gstRate: String(effectiveGstRate),
             gstAmount: gstAmount.toFixed(2),
             subtotal: subtotal.toFixed(2),
             deliveryCharge: deliveryCharge.toFixed(2),
@@ -960,7 +975,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       if (data.fulfillmentType !== undefined) updateData.fulfillmentType = data.fulfillmentType;
       if (data.invoiceType !== undefined) updateData.invoiceType = data.invoiceType;
       if (data.customerGstin !== undefined) updateData.customerGstin = data.customerGstin;
-      if (data.gstRate !== undefined) updateData.gstRate = data.gstRate;
+      if (data.gstRate !== undefined) updateData.gstRate = String(data.gstRate);
       if (data.shippingAddress !== undefined) updateData.shippingAddress = data.shippingAddress;
       if (data.courier !== undefined) updateData.courier = data.courier;
       if (data.trackingId !== undefined) updateData.trackingId = data.trackingId;
@@ -1048,10 +1063,10 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const discAmount = data.discountAmount ?? Number(existing.discountAmount);
         const baseTotal = Math.max(0, subtotal + delCharge - discAmount);
         const invoiceType = data.invoiceType ?? existing.invoiceType ?? "normal";
-        const gstRate = invoiceType === "gst" ? (data.gstRate ?? existing.gstRate ?? 18) : 0;
+        const gstRate = invoiceType === "gst" ? (data.gstRate ?? Number(existing.gstRate) ?? 0) : 0;
         const gstAmount = gstRate > 0 ? Math.round((baseTotal * gstRate) / 100 * 100) / 100 : 0;
         updateData.deliveryCharge = delCharge.toFixed(2);
-        updateData.gstRate = gstRate;
+        updateData.gstRate = String(gstRate);
         updateData.gstAmount = gstAmount.toFixed(2);
         updateData.totalAmount = (baseTotal + gstAmount).toFixed(2);
       }
@@ -1573,6 +1588,69 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         id: existing.id,
       };
     }
+  );
+
+  // POST /orders/:id/gst-invoice-number — assign (or retrieve) a GST invoice number
+  app.post<{ Params: { id: string } }>(
+    "/:id/gst-invoice-number",
+    { preHandler: [authenticate, requireAdmin] },
+    async (request, reply) => {
+      const { businessId } = request.user;
+      const orderId = request.params.id;
+
+      const [order] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.businessId, businessId)));
+
+      if (!order) throw new AppError(404, "Order not found", "NOT_FOUND");
+      if (order.invoiceType !== "gst") {
+        throw new AppError(400, "This order is not a GST order", "NOT_GST_ORDER");
+      }
+
+      // If already assigned, return immediately
+      if (order.gstInvoiceNumber) {
+        return reply.send({ gstInvoiceNumber: order.gstInvoiceNumber });
+      }
+
+      // Determine fiscal year (April–March)
+      const now = new Date();
+      const month = now.getMonth(); // 0-indexed; April = 3
+      const year = now.getFullYear();
+      const fyStart = month >= 3 ? year : year - 1;
+      const fyLabel = `${fyStart}-${String(fyStart + 1).slice(-2)}`; // e.g. "2026-27"
+      const seqKey = `gst_invoice_sequence_${fyLabel}`;
+
+      let gstInvoiceNumber = "";
+      await db.transaction(async (tx) => {
+        const [biz] = await tx
+          .select({ settings: businesses.settings })
+          .from(businesses)
+          .where(eq(businesses.id, businessId))
+          .for("update");
+
+        if (!biz) throw new AppError(404, "Business not found", "NOT_FOUND");
+
+        const stored = (biz.settings ?? {}) as Record<string, unknown>;
+        const current = typeof stored[seqKey] === "number" ? (stored[seqKey] as number) : 0;
+        const next = current + 1;
+        gstInvoiceNumber = `GST/${fyLabel}/${String(next).padStart(4, "0")}`;
+
+        await tx
+          .update(businesses)
+          .set({
+            settings: sql`coalesce(${businesses.settings}, '{}'::jsonb) || ${JSON.stringify({ [seqKey]: next })}::jsonb`,
+          })
+          .where(eq(businesses.id, businessId));
+
+        await tx
+          .update(orders)
+          .set({ gstInvoiceNumber })
+          .where(and(eq(orders.id, orderId), eq(orders.businessId, businessId)));
+      });
+
+      return reply.send({ gstInvoiceNumber });
+    },
   );
 };
 

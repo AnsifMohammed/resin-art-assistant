@@ -134,6 +134,20 @@
       "when": 1798020186040,
       "tag": "0018_steep_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798440226598,
+      "tag": "0019_simple_hydra",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798443934573,
+      "tag": "0020_petite_nova",
+      "breakpoints": true
     }
   ]
 }

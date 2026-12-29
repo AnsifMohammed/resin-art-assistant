@@ -360,7 +360,7 @@ export function PaymentRequestModal({
 
             <button
               type="button"
-              disabled={sendRequest.isPending || !customMessage.trim()}
+              disabled={sendRequest.isPending || isLoading || !customMessage.trim()}
               onClick={handleSendPaymentMessage}
               className="px-4 py-1.5 rounded-xl text-12 font-semibold bg-primary text-primary-foreground hover:brightness-105 transition shadow-xs cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
             >

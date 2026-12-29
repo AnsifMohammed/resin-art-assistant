@@ -234,7 +234,7 @@ function ConversationPane({
     );
   }
 
-  if (query.isError) {
+  if (!query.data && query.isError) {
     const notFound = isApiError(query.error) && query.error.status === 404;
     return (
       <div className="flex h-full flex-col">
@@ -283,42 +283,56 @@ function ConversationPane({
   }
 
   return (
-    <ChatView
-      key={id}
-      conversation={query.data}
-      onBack={onBack}
-      backOnlyOnMobile
-      headerActions={
-        <div className="flex items-center gap-1 sm:gap-1.5">
+    <>
+      {query.isError && (
+        <div className="shrink-0 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-12 text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2">
+          <span>Couldn't refresh. Showing last loaded data.</span>
           <button
             type="button"
-            onClick={onTogglePanel}
-            className={cn(
-              "rounded-lg border border-border p-1.5 transition-colors cursor-pointer",
-              showPanel
-                ? "bg-surface-muted text-text ring-1 ring-primary/20"
-                : "bg-surface text-text-muted hover:text-text",
-            )}
-            title="Toggle customer details panel"
-            aria-label="Toggle customer details panel"
-            aria-pressed={showPanel}
+            onClick={() => void query.refetch()}
+            className="shrink-0 text-11 font-semibold underline hover:no-underline cursor-pointer"
           >
-            {showPanel ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            Retry
           </button>
-          {onCloseChat && (
+        </div>
+      )}
+      <ChatView
+        key={id}
+        conversation={query.data}
+        onBack={onBack}
+        backOnlyOnMobile
+        headerActions={
+          <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               type="button"
-              onClick={onCloseChat}
-              className="hidden md:inline-flex rounded-lg border border-border bg-surface p-1.5 text-text-muted hover:bg-surface-muted hover:text-text transition-colors cursor-pointer"
-              title="Close conversation"
-              aria-label="Close conversation"
+              onClick={onTogglePanel}
+              className={cn(
+                "rounded-lg border border-border p-1.5 transition-colors cursor-pointer",
+                showPanel
+                  ? "bg-surface-muted text-text ring-1 ring-primary/20"
+                  : "bg-surface text-text-muted hover:text-text",
+              )}
+              title="Toggle customer details panel"
+              aria-label="Toggle customer details panel"
+              aria-pressed={showPanel}
             >
-              <X className="h-4 w-4" />
+              {showPanel ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
             </button>
-          )}
-        </div>
-      }
-    />
+            {onCloseChat && (
+              <button
+                type="button"
+                onClick={onCloseChat}
+                className="hidden md:inline-flex rounded-lg border border-border bg-surface p-1.5 text-text-muted hover:bg-surface-muted hover:text-text transition-colors cursor-pointer"
+                title="Close conversation"
+                aria-label="Close conversation"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        }
+      />
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ interface UserStatus {
   exists: boolean;
   active: boolean;
   businessId: string | null;
+  tokenVersion: number;
 }
 
 const cache = new Map<string, { status: UserStatus; expiresAt: number }>();
@@ -29,19 +30,19 @@ async function loadUserStatus(userId: string): Promise<UserStatus> {
   if (existing) return existing;
 
   const promise = db
-    .select({ active: users.active, businessId: users.businessId })
+    .select({ active: users.active, businessId: users.businessId, tokenVersion: users.tokenVersion })
     .from(users)
     .where(eq(users.id, userId))
     .then(([row]) => {
       const status: UserStatus = row
-        ? { exists: true, active: row.active === true, businessId: row.businessId ?? null }
-        : { exists: false, active: false, businessId: null };
+        ? { exists: true, active: row.active === true, businessId: row.businessId ?? null, tokenVersion: row.tokenVersion }
+        : { exists: false, active: false, businessId: null, tokenVersion: 0 };
       cache.set(userId, { status, expiresAt: Date.now() + CACHE_TTL_MS });
       return status;
     })
     .catch((err: unknown) => {
       // Cache a "not found" stub briefly so rapid retries don't pile on the pool
-      const stub: UserStatus = { exists: false, active: false, businessId: null };
+      const stub: UserStatus = { exists: false, active: false, businessId: null, tokenVersion: 0 };
       cache.set(userId, { status: stub, expiresAt: Date.now() + ERROR_TTL_MS });
       throw err;
     })
@@ -55,10 +56,10 @@ async function loadUserStatus(userId: string): Promise<UserStatus> {
 
 export type UserStatusCheck =
   | { ok: true }
-  | { ok: false; statusCode: 401 | 403; message: string; code: "ACCOUNT_DEACTIVATED" };
+  | { ok: false; statusCode: 401 | 403; message: string; code: "ACCOUNT_DEACTIVATED" | "TOKEN_REVOKED" };
 
 /** Verify a JWT subject still maps to an active user in the JWT's business. */
-export async function checkUserStatus(userId: string, businessId: string): Promise<UserStatusCheck> {
+export async function checkUserStatus(userId: string, businessId: string, tokenVersion?: number): Promise<UserStatusCheck> {
   const status = await loadUserStatus(userId);
   if (!status.exists) {
     return { ok: false, statusCode: 401, message: "Account not found", code: "ACCOUNT_DEACTIVATED" };
@@ -69,12 +70,19 @@ export async function checkUserStatus(userId: string, businessId: string): Promi
   if (!status.active) {
     return { ok: false, statusCode: 403, message: "Account deactivated", code: "ACCOUNT_DEACTIVATED" };
   }
+  // Bug 4.4: reject tokens issued before a password change or logout.
+  // tokenVersion is undefined on old tokens (before this feature): let them through so we don't
+  // break existing sessions on deploy. Once a user logs out or changes their password the new
+  // token will carry the version and old tokens will be rejected.
+  if (tokenVersion !== undefined && tokenVersion !== status.tokenVersion) {
+    return { ok: false, statusCode: 401, message: "Session expired, please sign in again", code: "TOKEN_REVOKED" };
+  }
   return { ok: true };
 }
 
 /** Throwing variant for HTTP handlers. */
-export async function assertUserActive(userId: string, businessId: string): Promise<void> {
-  const result = await checkUserStatus(userId, businessId);
+export async function assertUserActive(userId: string, businessId: string, tokenVersion?: number): Promise<void> {
+  const result = await checkUserStatus(userId, businessId, tokenVersion);
   if (!result.ok) throw new AppError(result.statusCode, result.message, result.code);
 }
 

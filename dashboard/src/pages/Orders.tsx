@@ -45,6 +45,7 @@ import {
 } from "../hooks/useOrders.ts";
 import { useCustomers } from "../hooks/useCustomers.ts";
 import { useTemplates } from "../hooks/useTemplates.ts";
+import { useKnowledgeBase } from "../hooks/useKnowledgeBase.ts";
 import { renderTemplate } from "../lib/templates.ts";
 
 const COLUMNS: Array<{ id: OrderStatus; label: string; color: string }> = [
@@ -1022,12 +1023,26 @@ export default function Orders() {
   const [customDueEndDate, setCustomDueEndDate] = useState(() => dayjs().add(7, "day").format("YYYY-MM-DD"));
 
   // Queries & Mutations
-  const { data, isLoading } = useOrders({
+  const { data, isLoading, isError, refetch } = useOrders({
     status: selectedStatus === "all" ? undefined : selectedStatus,
     search: searchQuery.trim() || undefined,
     dueFrom: dueRange.from,
     dueTo: dueRange.to,
   });
+
+  const { data: kbData } = useKnowledgeBase();
+  const kbRaw = kbData as unknown as Record<string, unknown> | undefined;
+  const upiId = kbRaw
+    ? ((kbRaw?.payment as Record<string, unknown> | undefined)?.upi_id as string | null ?? null)
+    : null;
+  const businessSettings = {
+    gstin: kbRaw
+      ? (kbRaw?.business_gstin as string | null ?? null)
+      : null,
+    address: kbRaw
+      ? (kbRaw?.business_address as string | null ?? null)
+      : null,
+  };
 
   const createOrderMutation = useCreateOrder();
   const updateOrderMutation = useUpdateOrder();
@@ -1693,6 +1708,17 @@ export default function Orders() {
       <div className="flex-1 min-h-0 w-full overflow-hidden">
         {isLoading ? (
           <OrdersSkeleton viewMode={viewMode} selectedStatus={selectedStatus} />
+        ) : isError ? (
+          <div className="flex flex-col items-center justify-center h-48 gap-3">
+            <p className="text-13 text-danger font-medium">Failed to load orders.</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-4 py-2 rounded-xl border border-border bg-surface hover:bg-surface-muted text-12 font-medium text-text cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <>
             {/* ─── Mobile Vertical Feed (< md) ───────────────────────── */}
@@ -2953,6 +2979,9 @@ export default function Orders() {
                 orderTotal={Number(liveActiveOrder.totalAmount)}
                 order={liveActiveOrder}
                 fullOrder={liveActiveOrder}
+                upiId={upiId}
+                businessSettings={businessSettings}
+                businessName="Saba Art"
               />
             </div>
 

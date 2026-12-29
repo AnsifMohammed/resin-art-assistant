@@ -68,4 +68,25 @@ describe("applyRules", () => {
     const res = applyRules(unknownDecision, "Random text");
     expect(res.escalate).toBe(true);
   });
+
+  it("does not escalate custom_order with missing_facts (can ask for more)", () => {
+    const dec: AiDecision = {
+      ...baseDecision,
+      intent: "custom_order",
+      missing_facts: ["preferred colour"],
+    };
+    const res = applyRules(dec, "I want a custom tray, what colors do you have?");
+    expect(res.escalate).toBe(false);
+  });
+
+  it("escalates price intent with missing_facts (cannot ask for more)", () => {
+    const dec: AiDecision = {
+      ...baseDecision,
+      intent: "price",
+      missing_facts: ["6 foot resin table not in catalogue"],
+    };
+    const res = applyRules(dec, "How much for a 6 foot resin table?");
+    expect(res.escalate).toBe(true);
+    expect(res.escalate_reason).toBe("missing_facts");
+  });
 });

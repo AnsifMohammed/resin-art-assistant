@@ -7,6 +7,8 @@ export interface JwtPayload {
   businessId: string;
   role: "admin" | "staff";
   name: string;
+  /** Matches users.token_version; tokens issued before a password-change/logout are rejected. */
+  tokenVersion?: number;
   /** True on short-lived pre-2FA challenge tokens; rejected by all regular routes. */
   mfaPending?: boolean;
   mfaSetupRequired?: boolean;
@@ -41,8 +43,8 @@ export async function authenticate(request: FastifyRequest, _reply: FastifyReply
     throw new AppError(401, "Two-step verification required", "MFA_REQUIRED");
   }
 
-  // A valid signature is not enough: the account must still exist, be active
-  // and belong to the business named in the token.
-  await assertUserActive(payload.sub, payload.businessId);
+  // A valid signature is not enough: the account must still exist, be active,
+  // belong to the business named in the token, and not have been signed out.
+  await assertUserActive(payload.sub, payload.businessId, payload.tokenVersion);
   request.user = payload;
 }

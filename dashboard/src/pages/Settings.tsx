@@ -67,7 +67,8 @@ type SettingsSection =
   | "team"
   | "appearance"
   | "account"
-  | "security";
+  | "security"
+  | "business";
 
 // ─── Form state (business hours, away message, window alerts) ─────────────────
 
@@ -316,6 +317,7 @@ interface NavItemDef {
 
 const ADMIN_NAV_ITEMS: NavItemDef[] = [
   { id: "automation", label: "AI Automation", icon: Bot, description: "Pause AI, manage channels" },
+  { id: "business", label: "Business Info", icon: ShieldCheck, description: "GSTIN and business address" },
   { id: "whatsapp", label: "WhatsApp", icon: MessageCircle, description: "API connection & status" },
   { id: "instagram", label: "Instagram", icon: InstagramIcon as ComponentType<{ size?: number; className?: string }>, description: "Direct message connection" },
   { id: "hours", label: "Business Hours", icon: Clock, description: "Open hours & away message" },
@@ -418,6 +420,34 @@ export default function Settings() {
       toast.error("Failed to save digest settings");
     } finally {
       setDigestSaving(false);
+    }
+  }
+
+  // ── Business Info section state ─────────────────────────────────────────────
+  const [gstin, setGstin] = useState(settings.data?.gstin ?? "");
+  const [businessAddress, setBusinessAddress] = useState(settings.data?.businessAddress ?? "");
+  const [businessInfoSaving, setBusinessInfoSaving] = useState(false);
+  // Sync from server when settings load
+  useEffect(() => {
+    if (settings.data) {
+      setGstin(settings.data.gstin ?? "");
+      setBusinessAddress(settings.data.businessAddress ?? "");
+    }
+  }, [settings.data?.gstin, settings.data?.businessAddress]);
+
+  async function saveBusinessInfo() {
+    setBusinessInfoSaving(true);
+    try {
+      await updateSettings({
+        gstin: gstin.trim() || null,
+        businessAddress: businessAddress.trim() || null,
+      });
+      toast.success("Business info saved");
+      await settings.refetch();
+    } catch {
+      toast.error("Failed to save business info");
+    } finally {
+      setBusinessInfoSaving(false);
     }
   }
 
@@ -726,6 +756,52 @@ export default function Settings() {
                     <li>Escalates custom orders, urgent shipping, and refunds to the owner or staff.</li>
                     <li>Detects customer language (Tamil / English) and formats currency in INR (₹).</li>
                   </ul>
+                </div>
+              </div>
+            )}
+
+            {/* Section: Business Info */}
+            {activeSection === "business" && (
+              <div className="p-6 rounded-2xl border border-border bg-surface space-y-6">
+                <div className="pb-3 border-b border-border">
+                  <h2 className="text-18 font-bold font-outfit text-text">Business Info</h2>
+                  <p className="text-13 text-text-muted mt-1">
+                    GSTIN and address printed on GST tax invoices.
+                  </p>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-13 font-semibold text-text mb-1.5">GSTIN</label>
+                    <input
+                      type="text"
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value)}
+                      placeholder="e.g. 29ABCDE1234F1Z5"
+                      className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                    <p className="mt-1 text-11 text-text-muted">Your GST Identification Number. Appears on GST Tax Invoices.</p>
+                  </div>
+                  <div>
+                    <label className="block text-13 font-semibold text-text mb-1.5">Business Address</label>
+                    <textarea
+                      value={businessAddress}
+                      onChange={(e) => setBusinessAddress(e.target.value)}
+                      placeholder="Full business address for invoices"
+                      rows={3}
+                      className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-13 text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+                    />
+                    <p className="mt-1 text-11 text-text-muted">Printed on GST invoices as the seller address.</p>
+                  </div>
+                </div>
+                <div className="flex justify-end pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => void saveBusinessInfo()}
+                    disabled={businessInfoSaving}
+                    className="px-4 py-2 rounded-xl bg-primary hover:bg-amber-600 text-primary-foreground font-semibold text-13 shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {businessInfoSaving ? "Saving…" : "Save Business Info"}
+                  </button>
                 </div>
               </div>
             )}

@@ -163,3 +163,16 @@ export const apiRatelimit: RatelimitClient = hasUpstash
       }),
     )
   : inMemoryApiLimiter;
+
+export const inMemoryUtrLimiter = new InMemoryRateLimiter(5, 15 * 60 * 1000);
+
+export const utrRatelimit: RatelimitClient = hasUpstash
+  ? new UpstashRateLimiter(
+      new Ratelimit({
+        redis: redis as Redis,
+        limiter: Ratelimit.slidingWindow(5, "15 m"),
+        prefix: "rl:utr",
+        analytics: true,
+      }),
+    )
+  : inMemoryUtrLimiter;

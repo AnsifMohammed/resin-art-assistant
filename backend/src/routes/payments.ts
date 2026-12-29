@@ -9,6 +9,7 @@ import { authenticate } from "../middleware/authenticate.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { requireStaffOrAdmin } from "../middleware/requireStaffOrAdmin.ts";
 import { emitOrderUpdated } from "../realtime/events.ts";
+import { utrRatelimit } from "../lib/redis.ts";
 import { sendMessage } from "../services/send.ts";
 import { config } from "../config.ts";
 import { findOrCreateCustomerConversation } from "./orders.ts";
@@ -73,7 +74,7 @@ export function derivePaymentSummary(
   };
 }
 
-async function getBusinessPaymentConfig(businessId: string): Promise<{ businessName: string; upiId: string }> {
+async function getBusinessPaymentConfig(businessId: string): Promise<{ businessName: string; upiId: string | null }> {
   try {
     const [kb] = await db
       .select({ data: knowledgeBase.data })
@@ -82,10 +83,10 @@ async function getBusinessPaymentConfig(businessId: string): Promise<{ businessN
     const kbData = (kb?.data as Record<string, unknown>) || {};
     const businessName = typeof kbData.business_name === "string" ? kbData.business_name : "Saba Art";
     const payObj = (kbData.payment as Record<string, unknown>) || {};
-    const upiId = typeof payObj.upi_id === "string" ? payObj.upi_id : "sabaart@upi";
+    const upiId = typeof payObj.upi_id === "string" ? payObj.upi_id : null;
     return { businessName, upiId };
   } catch {
-    return { businessName: "Saba Art", upiId: "sabaart@upi" };
+    return { businessName: "Saba Art", upiId: null };
   }
 }
 
@@ -115,12 +116,14 @@ export function buildPaymentLinks({
   orderNo: string;
   kind: string;
   businessName: string;
-  upiId: string;
+  upiId: string | null;
 }) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const paymentUrl = `${cleanBase}/pay/${paymentId}`;
   const note = `Order #${orderNo || paymentId} ${kind === "advance" ? "Advance" : kind === "balance" ? "Balance" : "Payment"}`;
-  const upiLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(businessName)}&am=${amount}&tn=${encodeURIComponent(note)}&cu=INR`;
+  const upiLink = upiId
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(businessName)}&am=${amount}&tn=${encodeURIComponent(note)}&cu=INR`
+    : null;
   return { paymentUrl, upiLink };
 }
 
@@ -158,7 +161,7 @@ const sendPaymentRequestSchema = z.object({
 });
 
 const submitUtrSchema = z.object({
-  reference: z.string().trim().min(4, "Please enter a valid reference / UTR number"),
+  reference: z.string().trim().min(4, "Please enter a valid reference / UTR number").max(50, "Reference must be 50 characters or less"),
 });
 
 export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
@@ -207,7 +210,6 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
         status: payment.status,
         method: payment.method,
         reference: payment.reference,
-        note: payment.note,
         paymentLink: links.paymentUrl,
         paidAt: payment.paidAt,
         createdAt: payment.createdAt,
@@ -223,8 +225,18 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
   });
 
   // B. POST /public/payments/:id/submit-utr - Customer submits UTR/Txn reference
-  app.post("/public/payments/:id/submit-utr", async (request) => {
+  app.post("/public/payments/:id/submit-utr", async (request, reply) => {
     const { id: paymentId } = request.params as { id: string };
+
+    // Rate limit: 5 attempts per IP per 15 minutes
+    const ip = request.ip ?? "unknown";
+    const { success, reset } = await utrRatelimit.limit(`utr:${ip}`);
+    if (!success) {
+      const retryAfterSeconds = Math.ceil((reset - Date.now()) / 1000);
+      reply.header("Retry-After", String(retryAfterSeconds));
+      throw new AppError(429, "Too many attempts. Please try again later.", "RATE_LIMITED");
+    }
+
     const body = submitUtrSchema.parse(request.body);
 
     const [payment] = await db
@@ -236,17 +248,14 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
       throw new AppError(404, "Payment request not found", "NOT_FOUND");
     }
 
-    if (payment.status === "void") {
-      throw new AppError(400, "This payment request has been cancelled", "PAYMENT_VOIDED");
+    if (payment.status !== "pending") {
+      throw new AppError(400, "This payment request is no longer accepting submissions", "PAYMENT_NOT_PENDING");
     }
 
-    const [updated] = await db
+    await db
       .update(payments)
-      .set({
-        reference: body.reference,
-      })
-      .where(eq(payments.id, paymentId))
-      .returning();
+      .set({ reference: body.reference })
+      .where(eq(payments.id, paymentId));
 
     await db.insert(auditLog).values({
       businessId: payment.businessId,
@@ -271,7 +280,6 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
     return {
       ok: true,
       message: "Thank you! Your reference ID has been submitted and is pending verification.",
-      payment: updated,
     };
   });
 
@@ -475,7 +483,8 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
             ? "Balance payment"
             : "Payment";
 
-      const formattedMessage = `Hi ${order.customerName}! 🌸\n\nHere is your payment request for Order #${order.orderNo} (${kindLabel}):\nAmount: ₹${payment.amount.toLocaleString("en-IN")}\n\n💳 Pay via Payment Link:\n${links.paymentUrl}\n\n📱 UPI ID: ${paymentConfig.upiId}\n\nOnce paid, please reply with your screenshot or UTR reference ID. Thank you! - ${paymentConfig.businessName}`;
+      const upiLine = paymentConfig.upiId ? `\n\n📱 UPI ID: ${paymentConfig.upiId}` : "";
+      const formattedMessage = `Hi ${order.customerName}! 🌸\n\nHere is your payment request for Order #${order.orderNo} (${kindLabel}):\nAmount: ₹${payment.amount.toLocaleString("en-IN")}\n\n💳 Pay via Payment Link:\n${links.paymentUrl}${upiLine}\n\nOnce paid, please reply with your screenshot or UTR reference ID. Thank you! - ${paymentConfig.businessName}`;
 
       return {
         paymentId: payment.id,
@@ -546,9 +555,10 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
             ? "Balance payment"
             : "Payment";
 
+      const upiLineSend = paymentConfig.upiId ? `\n\n📱 UPI ID: ${paymentConfig.upiId}` : "";
       const messageText =
         body.customMessage?.trim() ||
-        `Hi ${order.customerName}! 🌸\n\nHere is your payment request for Order #${order.orderNo} (${kindLabel}):\nAmount: ₹${payment.amount.toLocaleString("en-IN")}\n\n💳 Pay via Payment Link:\n${links.paymentUrl}\n\n📱 UPI ID: ${paymentConfig.upiId}\n\nOnce paid, please reply with your screenshot or UTR number so we can confirm right away. Thank you! - ${paymentConfig.businessName}`;
+        `Hi ${order.customerName}! 🌸\n\nHere is your payment request for Order #${order.orderNo} (${kindLabel}):\nAmount: ₹${payment.amount.toLocaleString("en-IN")}\n\n💳 Pay via Payment Link:\n${links.paymentUrl}${upiLineSend}\n\nOnce paid, please reply with your screenshot or UTR number so we can confirm right away. Thank you! - ${paymentConfig.businessName}`;
 
       const targetChannel = (order.channel as "whatsapp" | "instagram") || "whatsapp";
       const custConv = await findOrCreateCustomerConversation(businessId, order, targetChannel);

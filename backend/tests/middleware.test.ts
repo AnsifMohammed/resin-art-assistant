@@ -7,7 +7,11 @@ applyTestEnv();
 
 // authenticate() looks the user up to confirm the account is still active
 // and in the token's business. Every token in this file uses biz-1.
-let userRow: { active: boolean; businessId: string } | null = { active: true, businessId: "biz-1" };
+let userRow: { active: boolean; businessId: string; tokenVersion: number } | null = {
+  active: true,
+  businessId: "biz-1",
+  tokenVersion: 1,
+};
 
 vi.mock("../src/db/index.ts", () => ({
   db: {
@@ -51,7 +55,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   clearUserStatusCache();
-  userRow = { active: true, businessId: "biz-1" };
+  userRow = { active: true, businessId: "biz-1", tokenVersion: 1 };
 });
 
 describe("authenticate middleware", () => {
@@ -181,7 +185,7 @@ describe("authenticate: account status", () => {
     app.jwt.sign({ sub: "u-status", businessId: "biz-1", role: "staff", name: "Priya" });
 
   it("rejects a valid token for a deactivated user with 403 ACCOUNT_DEACTIVATED", async () => {
-    userRow = { active: false, businessId: "biz-1" };
+    userRow = { active: false, businessId: "biz-1", tokenVersion: 1 };
     const res = await app.inject({
       method: "GET",
       url: "/test/protected",
@@ -203,7 +207,7 @@ describe("authenticate: account status", () => {
   });
 
   it("rejects a token whose businessId does not match the user's business", async () => {
-    userRow = { active: true, businessId: "biz-other" };
+    userRow = { active: true, businessId: "biz-other", tokenVersion: 1 };
     const res = await app.inject({
       method: "GET",
       url: "/test/protected",
@@ -211,5 +215,61 @@ describe("authenticate: account status", () => {
     });
     expect(res.statusCode).toBe(401);
     expect(res.json().code).toBe("ACCOUNT_DEACTIVATED");
+  });
+});
+
+describe("authenticate: token version (Bug 4.4)", () => {
+  it("accepts a token whose tokenVersion matches the DB", async () => {
+    userRow = { active: true, businessId: "biz-1", tokenVersion: 2 };
+    const token = app.jwt.sign({
+      sub: "u-tv",
+      businessId: "biz-1",
+      role: "staff",
+      name: "Priya",
+      tokenVersion: 2,
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/test/protected",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("rejects a token with a stale tokenVersion (e.g. after password change or logout)", async () => {
+    // DB has version 2 (incremented after logout/password-change), token still carries version 1.
+    userRow = { active: true, businessId: "biz-1", tokenVersion: 2 };
+    const staleToken = app.jwt.sign({
+      sub: "u-tv",
+      businessId: "biz-1",
+      role: "staff",
+      name: "Priya",
+      tokenVersion: 1,
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/test/protected",
+      headers: { authorization: `Bearer ${staleToken}` },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().code).toBe("TOKEN_REVOKED");
+  });
+
+  it("allows tokens with no tokenVersion field (old tokens, forward-compat)", async () => {
+    // tokenVersion is optional; a token signed before this feature is deployed has no field.
+    userRow = { active: true, businessId: "biz-1", tokenVersion: 1 };
+    const oldToken = app.jwt.sign({
+      sub: "u-tv",
+      businessId: "biz-1",
+      role: "staff",
+      name: "Priya",
+      // no tokenVersion
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: "/test/protected",
+      headers: { authorization: `Bearer ${oldToken}` },
+    });
+    expect(res.statusCode).toBe(200);
   });
 });

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply } from "fastify";
 import argon2 from "argon2";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import { auditLog, users } from "../db/schema.ts";
@@ -19,6 +19,7 @@ import {
 import { config } from "../config.ts";
 import { loginEmailRatelimit, loginRatelimit, redis } from "../lib/redis.ts";
 import { authenticate, type JwtPayload } from "../middleware/authenticate.ts";
+import { invalidateUserStatus } from "../lib/userStatus.ts";
 import { sendEmergencyReset } from "../services/email.ts";
 
 const loginSchema = z.object({
@@ -135,6 +136,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         businessId: user.businessId,
         role: user.role,
         name: user.name,
+        tokenVersion: user.tokenVersion,
       });
       return { mfaRequired: false, token, user: toAuthUser(user) };
     }
@@ -268,6 +270,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       businessId: user.businessId,
       role: user.role,
       name: user.name,
+      tokenVersion: user.tokenVersion,
     });
 
     return {
@@ -368,6 +371,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       businessId: user.businessId,
       role: user.role,
       name: user.name,
+      tokenVersion: user.tokenVersion,
     });
 
     // Fix 2: only expose recovery-code fields when a recovery code was actually used.
@@ -683,7 +687,13 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     if (!valid) throw new AppError(401, "Current password is incorrect", "INVALID_PASSWORD");
 
     const newHash = await argon2.hash(newPassword, { type: argon2.argon2id });
-    await db.update(users).set({ passwordHash: newHash }).where(eq(users.id, sub));
+    // Bug 4.4: increment tokenVersion so all existing sessions on other devices are rejected.
+    await db.update(users).set({
+      passwordHash: newHash,
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+    }).where(eq(users.id, sub));
+
+    invalidateUserStatus(sub);
 
     await db.insert(auditLog).values({
       businessId,
@@ -696,7 +706,15 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     return { ok: true };
   });
 
-  app.post("/auth/logout", async () => {
+  // Bug 4.4: increment tokenVersion on logout so the token is rejected on all devices.
+  // This makes logout server-side: any copy of the token that leaves the client
+  // (e.g. another browser tab that didn't clear localStorage) is immediately invalid.
+  app.post("/auth/logout", { preHandler: [authenticate] }, async (request) => {
+    const { sub } = request.user;
+    await db.update(users).set({
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+    }).where(eq(users.id, sub));
+    invalidateUserStatus(sub);
     return { ok: true };
   });
 };

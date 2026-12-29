@@ -33,6 +33,9 @@ export interface PaymentsPanelProps {
     customerPhone?: string | null;
   } | null;
   fullOrder?: DbOrder | null;
+  upiId?: string | null;
+  businessSettings?: { gstin?: string | null; address?: string | null };
+  businessName?: string;
 }
 
 const PAYMENT_METHODS = ["UPI", "GPay", "PhonePe", "Bank Transfer", "Cash"] as const;
@@ -42,8 +45,11 @@ export function PaymentsPanel({
   orderTotal: initialOrderTotal,
   order,
   fullOrder,
+  upiId,
+  businessSettings,
+  businessName,
 }: PaymentsPanelProps) {
-  const { data, isLoading } = useOrderPayments(orderId);
+  const { data, isLoading, isError, refetch } = useOrderPayments(orderId);
   const recordPayment = useRecordPayment(orderId);
   const markPaymentPaid = useMarkPaymentPaid(orderId);
   const voidPayment = useVoidPayment(orderId);
@@ -217,7 +223,12 @@ export function PaymentsPanel({
 
           <div className="flex items-center gap-2">
             {fullOrder && (
-              <InvoiceButton order={fullOrder} />
+              <InvoiceButton
+                order={fullOrder}
+                {...(businessName !== undefined && { businessName })}
+                {...(businessSettings !== undefined && { businessSettings })}
+                upiId={upiId ?? null}
+              />
             )}
             {/* Status Badge Pill */}
             {paymentState === "fully_paid" ? (
@@ -464,6 +475,17 @@ export function PaymentsPanel({
         {isLoading ? (
           <div className="p-4 rounded-xl border border-border bg-surface text-center text-text-muted text-12 animate-pulse">
             Loading payment records...
+          </div>
+        ) : isError ? (
+          <div className="p-4 rounded-xl border border-border bg-surface text-center space-y-2">
+            <p className="text-12 text-danger">Failed to load payment records.</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-3 py-1 rounded-lg text-11 font-semibold bg-surface-muted hover:bg-border border border-border text-text cursor-pointer"
+            >
+              Retry
+            </button>
           </div>
         ) : paymentsList.length === 0 ? null : (
           <div className="rounded-xl border border-border bg-surface divide-y divide-border/60 overflow-hidden shadow-xs">
@@ -805,6 +827,7 @@ export function PaymentsPanel({
 
       {/* ─── Payment Request Link Modal ────────────────────────────────────── */}
       <PaymentRequestModal
+        key={paymentForLinkModal?.id ?? "none"}
         isOpen={Boolean(paymentForLinkModal)}
         onClose={() => setPaymentForLinkModal(null)}
         orderId={orderId}
