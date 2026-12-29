@@ -32,7 +32,7 @@ export default function StaffChat() {
   if (!id) return <EmptyState icon={SearchX} title="Conversation not found" action={backLink} className="py-24" />;
   if (query.isPending) return <PageSpinner label="Loading conversation" />;
 
-  if (query.isError) {
+  if (!query.data && query.isError) {
     const err = query.error;
     if (isApiError(err) && err.isForbidden) {
       return (

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import argon2 from "argon2";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { db } from "../db/index.ts";
@@ -188,7 +188,13 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       const [updated] = await db
         .update(users)
-        .set({ active })
+        .set({
+          active,
+          // Bug 4.4: increment tokenVersion on deactivation so existing tokens are immediately
+          // rejected. Also bump on reactivation to clear any stale tokens from before the account
+          // was deactivated.
+          tokenVersion: sql`${users.tokenVersion} + 1`,
+        })
         .where(and(eq(users.id, id), eq(users.businessId, businessId)))
         .returning();
 
@@ -242,10 +248,13 @@ export const userRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           mfaSecretEncrypted: null,
           mfaRecoveryCodes: [],
           mfaEnabledAt: null,
+          // Bug 4.4: revoke existing tokens so the user must re-login after MFA reset.
+          tokenVersion: sql`${users.tokenVersion} + 1`,
         })
         .where(and(eq(users.id, id), eq(users.businessId, businessId)))
         .returning();
 
+      invalidateUserStatus(id);
       disconnectUserEverywhere(businessId, id);
 
       await db.insert(auditLog).values({

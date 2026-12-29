@@ -583,6 +583,14 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
         throw new AppError(400, "Invalid category tag", "VALIDATION_ERROR");
       }
 
+      // Bug 4.3: staff must have an open escalation assigned to them or unassigned.
+      if (request.user.role === "staff") {
+        const canAccess = await staffCanAccessConversation(businessId, request.user.sub, id);
+        if (!canAccess) {
+          throw new AppError(403, "Not assigned to you", "FORBIDDEN");
+        }
+      }
+
       const conv = await findConversation(id, businessId);
       const nextTag = parsed.data.tag;
 
@@ -613,6 +621,15 @@ export const conversationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
     async (request) => {
       const { id } = request.params;
       const businessId = request.user.businessId;
+
+      // Bug 4.3: staff must have an open escalation assigned to them or unassigned.
+      if (request.user.role === "staff") {
+        const canAccess = await staffCanAccessConversation(businessId, request.user.sub, id);
+        if (!canAccess) {
+          throw new AppError(403, "Not assigned to you", "FORBIDDEN");
+        }
+      }
+
       const conv = await findConversation(id, businessId);
 
       const [cust] = await db

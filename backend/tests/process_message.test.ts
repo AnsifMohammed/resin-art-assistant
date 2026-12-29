@@ -488,6 +488,21 @@ describe("selectBatch / normalizeReason", () => {
     expect(selectBatch(all, new Set()).batch.map((m) => m.id)).toEqual(["a", "c"]);
   });
 
+  it("uses inReplyTo index as boundary so messages stored before the outbound are not missed", () => {
+    // Scenario: AI processes m1 and replies with outbound (inReplyTo: m1). Meanwhile,
+    // m2 arrives and is committed to the DB just before the outbound (earlier timestamp).
+    // Without the fix, boundary = outbound's index (2), after = [], batch = [].
+    // With the fix, boundary = m1's index (0), after = [m2, outbound], batch = [m2].
+    const t = Date.now();
+    const all = [
+      { id: "m1", direction: "inbound", senderType: "customer", content: "q1", createdAt: new Date(t), metadata: null },
+      { id: "m2", direction: "inbound", senderType: "customer", content: "q2", createdAt: new Date(t + 100), metadata: null },
+      { id: "out1", direction: "outbound", senderType: "ai", content: "a1", createdAt: new Date(t + 200), metadata: { inReplyTo: "m1" } },
+    ] as any[];
+
+    expect(selectBatch(all, new Set()).batch.map((m) => m.id)).toEqual(["m2"]);
+  });
+
   it("stores enum reasons as-is (incl. window_closed, intent_payment, intent_off_topic)", () => {
     expect(normalizeReason("window_closed")).toBe("window_closed");
     expect(normalizeReason("intent_payment")).toBe("intent_payment");

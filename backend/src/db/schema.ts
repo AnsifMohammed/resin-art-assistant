@@ -127,6 +127,8 @@ export const users = pgTable("users", {
   mfaEnabledAt: timestamp("mfa_enabled_at"),
   mfaLastUsedCounter: integer("mfa_last_used_counter"),
   lastLoginAt: timestamp("last_login_at"),
+  // Bug 4.4: incremented on password-change and logout so old tokens are rejected.
+  tokenVersion: integer("token_version").notNull().default(1),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -380,8 +382,9 @@ export const orders = pgTable("orders", {
   fulfillmentType: text("fulfillment_type").notNull().default("delivery"), // "pickup" | "delivery"
   invoiceType: text("invoice_type").notNull().default("normal"),         // "gst" | "normal"
   customerGstin: text("customer_gstin"),
-  gstRate: integer("gst_rate").notNull().default(0),
+  gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("0"),
   gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+  gstInvoiceNumber: text("gst_invoice_number"),
   conversationId: text("conversation_id"),
   subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
   deliveryCharge: numeric("delivery_charge", { precision: 12, scale: 2 }).notNull().default("0"),

@@ -232,7 +232,9 @@ describe("Payment Links & Payment Request Routes", () => {
       expect(res.statusCode).toBe(200);
       const json = res.json();
       expect(json.ok).toBe(true);
-      expect(json.payment.reference).toBe("419823901923");
+      expect(json.message).toBeDefined();
+      // payment field removed from public response (Bug 3.3)
+      expect(json.payment).toBeUndefined();
       expect(rt.emitOrderUpdated).toHaveBeenCalled();
     });
   });

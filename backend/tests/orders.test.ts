@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTestEnv } from "./env.ts";
 import { fake, type FakeQuery } from "./fakeDb.ts";
-import { deriveProductionInfo, computeOrderPlaceholders } from "../src/routes/orders.ts";
+import { deriveProductionInfo, computeOrderPlaceholders, getPhoneVariants } from "../src/routes/orders.ts";
 
 applyTestEnv();
 
@@ -305,5 +305,42 @@ describe("Orders routes security & functionality", () => {
       expect(body.notifications[0].orderNo).toBe("ORD-001");
       expect(body.notifications[0].customerName).toBe("Meera");
     });
+  });
+});
+
+describe("getPhoneVariants — normalised phone lookup (Bug 3.1)", () => {
+  it("returns all three variants for a 10-digit number", () => {
+    const variants = getPhoneVariants("9876543210");
+    expect(variants).toContain("9876543210");
+    expect(variants).toContain("+919876543210");
+    expect(variants).toContain("919876543210");
+  });
+
+  it("returns all three variants for a 12-digit number starting with 91", () => {
+    const variants = getPhoneVariants("919876543210");
+    expect(variants).toContain("919876543210");
+    expect(variants).toContain("+919876543210");
+    expect(variants).toContain("9876543210");
+  });
+
+  it("returns all three variants for a +91-prefixed 13-digit number", () => {
+    const variants = getPhoneVariants("+919876543210");
+    expect(variants).toContain("+919876543210");
+    expect(variants).toContain("9876543210");
+    expect(variants).toContain("919876543210");
+  });
+
+  it("two customers with same name but different phones produce different variant sets", () => {
+    const phone1Variants = getPhoneVariants("9876543210");
+    const phone2Variants = getPhoneVariants("9988776655");
+    // No overlap — different phones must not share any variant
+    const overlap = phone1Variants.filter((v) => phone2Variants.includes(v));
+    expect(overlap).toHaveLength(0);
+  });
+
+  it("strips spaces and dashes before computing variants", () => {
+    const variants = getPhoneVariants("+91 98765 43210");
+    // The raw value is included; the digit-stripped 10-digit local is extracted
+    expect(variants).toContain("9876543210");
   });
 });

@@ -85,6 +85,12 @@ const STORAGE_KEYS = {
 } as const;
 type SectionKey = keyof typeof STORAGE_KEYS;
 
+// ── Business identity fields (GSTIN, address) ──────────────────────────────
+const businessInfoSchema = z.object({
+  gstin: z.string().trim().optional().nullable(),
+  businessAddress: z.string().trim().optional().nullable(),
+});
+
 const SECTION_SCHEMAS = {
   businessHours: businessHoursSchema,
   awayMessage: awayMessageSchema,
@@ -127,8 +133,10 @@ const patchSettingsSchema = z
       .partial()
       .strict()
       .optional(),
+    // Business identity — stored flat in businesses.settings
+    gstin: z.string().trim().optional().nullable(),
+    businessAddress: z.string().trim().optional().nullable(),
   })
-  .strict()
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update");
 
 const sortDays = (days: Day[]): Day[] => DAYS.filter((d) => days.includes(d));
@@ -176,6 +184,8 @@ async function settingsResponse(businessId: string, stored: Record<string, unkno
     paused: Boolean(stored.automation_paused),
     channels: bizChannels,
     ...readSections(stored),
+    gstin: typeof stored.gstin === "string" ? stored.gstin : null,
+    businessAddress: typeof stored.business_address === "string" ? stored.business_address : null,
   };
 }
 
@@ -207,6 +217,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
         paused: Boolean(stored.automation_paused),
         channels: bizChannels,
         ...readSections(stored),
+        gstin: typeof stored.gstin === "string" ? stored.gstin : null,
+        businessAddress: typeof stored.business_address === "string" ? stored.business_address : null,
       };
     },
   );
@@ -240,6 +252,10 @@ export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       // automation_paused and any other keys are never dropped.
       const patchJson: Record<string, unknown> = {};
       for (const key of changed) patchJson[STORAGE_KEYS[key]] = next[key];
+
+      // Handle flat business identity fields
+      if (body.gstin !== undefined) patchJson.gstin = body.gstin ?? null;
+      if (body.businessAddress !== undefined) patchJson.business_address = body.businessAddress ?? null;
 
       await db
         .update(businesses)

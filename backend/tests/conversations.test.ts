@@ -22,6 +22,12 @@ vi.mock("../src/lib/userStatus.ts", async (importOriginal) => ({
   assertUserActive: async () => {},
 }));
 
+// Mock the AI summary service so POST /summarize doesn't need a real Gemini key.
+vi.mock("../src/services/conversationInsights.ts", () => ({
+  summarizeConversationMessages: vi.fn().mockResolvedValue("Mock summary of the conversation."),
+  extractOrderDraftFromMessages: vi.fn().mockResolvedValue({}),
+}));
+
 const mockConv = {
   id: "conv-1",
   businessId: "biz-1",
@@ -547,6 +553,77 @@ describe("Conversation routes", () => {
       const res = await app.inject({
         method: "GET",
         url: "/conversations/conv-1/orders",
+        headers: { authorization: `Bearer ${staffToken}` },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("Not assigned to you");
+    });
+  });
+
+  // Bug 4.3 — PATCH /conversations/:id/tag staff access check
+  describe("PATCH /conversations/:id/tag (Bug 4.3)", () => {
+    it("allows admin to tag any conversation", async () => {
+      const res = await app.inject({
+        method: "PATCH",
+        url: "/conversations/conv-1/tag",
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { tag: "follow_up" },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().conversation.tag).toBe("follow_up");
+    });
+
+    it("allows staff assigned to the conversation to tag it", async () => {
+      staffHasAccess = true;
+      const res = await app.inject({
+        method: "PATCH",
+        url: "/conversations/conv-1/tag",
+        headers: { authorization: `Bearer ${staffToken}` },
+        payload: { tag: "follow_up" },
+      });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it("forbids staff not assigned to the conversation (403)", async () => {
+      staffHasAccess = false;
+      const res = await app.inject({
+        method: "PATCH",
+        url: "/conversations/conv-1/tag",
+        headers: { authorization: `Bearer ${staffToken}` },
+        payload: { tag: "follow_up" },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("Not assigned to you");
+    });
+  });
+
+  // Bug 4.3 — POST /conversations/:id/summarize staff access check
+  describe("POST /conversations/:id/summarize (Bug 4.3)", () => {
+    it("allows admin to summarize any conversation", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/conversations/conv-1/summarize",
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().summary).toBeDefined();
+    });
+
+    it("allows staff assigned to the conversation to summarize it", async () => {
+      staffHasAccess = true;
+      const res = await app.inject({
+        method: "POST",
+        url: "/conversations/conv-1/summarize",
+        headers: { authorization: `Bearer ${staffToken}` },
+      });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it("forbids staff not assigned to the conversation (403)", async () => {
+      staffHasAccess = false;
+      const res = await app.inject({
+        method: "POST",
+        url: "/conversations/conv-1/summarize",
         headers: { authorization: `Bearer ${staffToken}` },
       });
       expect(res.statusCode).toBe(403);

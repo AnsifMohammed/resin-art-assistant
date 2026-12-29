@@ -141,6 +141,7 @@ describe("POST /auth/login", () => {
       email: "asha@asharesins.com",
       role: "admin",
       businessId: "biz-asha",
+      mfaEnabled: false,
     });
     expect(updatedLastLogin).toBe(true);
   });
@@ -201,6 +202,8 @@ describe("GET /auth/me", () => {
       role: "admin",
       name: "Asha",
       email: "asha@asharesins.com",
+      mfaEnabled: false,
+      recoveryCodesRemaining: 0,
     });
   });
 

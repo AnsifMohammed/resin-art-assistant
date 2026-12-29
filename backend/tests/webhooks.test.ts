@@ -64,10 +64,16 @@ vi.mock("../src/services/cloudinary.ts", () => ({
 vi.mock("../src/realtime/events.ts", () => ({
   emitMessageNew: h.emitMessageNew,
   emitConversationUpdated: h.emitConversationUpdated,
+  emitEscalationNew: vi.fn(),
   emitCustomerUpdated: h.emitCustomerUpdated,
   emitBroadcastUpdated: h.emitBroadcastUpdated,
   emitIgCommentNew: h.emitIgCommentNew,
   emitIgCommentUpdated: h.emitIgCommentUpdated,
+}));
+
+vi.mock("../src/services/notify.ts", () => ({
+  notifyEscalation: vi.fn(),
+  sendOwnerAlert: vi.fn(),
 }));
 
 const tableName = (table: any): string => table?.[Symbol.for("drizzle:Name")] || "";
@@ -84,39 +90,41 @@ vi.mock("../src/db/index.ts", () => {
     state.inserts.push({ table, val });
     return Promise.resolve([{ id: `${table}-new`, ...val }]);
   };
-  return {
-    db: {
-      select: () => ({
-        from: (table: any) => ({
-          where: () => Promise.resolve([...(state.rows[tableName(table)] ?? [])]),
-        }),
+  const fakeDb: any = {
+    select: () => ({
+      from: (table: any) => ({
+        where: () => Promise.resolve([...(state.rows[tableName(table)] ?? [])]),
       }),
-      insert: (table: any) => ({
-        values: (val: any) => {
-          const name = tableName(table);
-          return {
-            onConflictDoNothing: () => ({ returning: () => doInsert(name, val) }),
-            returning: () => doInsert(name, val),
-            then: (resolve: any, reject: any) => doInsert(name, val).then(() => resolve(), reject),
-          };
+    }),
+    insert: (table: any) => ({
+      values: (val: any) => {
+        const name = tableName(table);
+        return {
+          onConflictDoNothing: () => ({ returning: () => doInsert(name, val) }),
+          returning: () => doInsert(name, val),
+          then: (resolve: any, reject: any) => doInsert(name, val).then(() => resolve(), reject),
+        };
+      },
+    }),
+    update: (table: any) => ({
+      set: (vals: any) => ({
+        where: (where: any) => {
+          h.state.updates.push({ table: tableName(table), vals, where });
+          const done = Promise.resolve(undefined);
+          return Object.assign(done, {
+            // Receipts: pretend one broadcast recipient matched.
+            returning: () =>
+              Promise.resolve(
+                tableName(table) === "broadcast_recipients" ? [{ broadcastId: "b-1", businessId: "test-business" }] : [],
+              ),
+          });
         },
       }),
-      update: (table: any) => ({
-        set: (vals: any) => ({
-          where: (where: any) => {
-            h.state.updates.push({ table: tableName(table), vals, where });
-            const done = Promise.resolve(undefined);
-            return Object.assign(done, {
-              // Receipts: pretend one broadcast recipient matched.
-              returning: () =>
-                Promise.resolve(
-                  tableName(table) === "broadcast_recipients" ? [{ broadcastId: "b-1", businessId: "test-business" }] : [],
-                ),
-            });
-          },
-        }),
-      }),
-    },
+    }),
+    transaction: async (cb: any) => cb(fakeDb),
+  };
+  return {
+    db: fakeDb,
     schema: {},
     sql: { end: vi.fn() },
   };
@@ -352,13 +360,17 @@ describe("Meta Webhooks", () => {
   });
 
   describe("POST /webhook WhatsApp processing", () => {
-    it("ignores a duplicate meta_message_id (no enqueue, no window bump)", async () => {
+    it("ignores a duplicate meta_message_id (no new message inserted, no window bump) but re-queues AI if still ai_active", async () => {
       h.state.duplicateIds.add("wamid.dup");
       const raw = JSON.stringify(waPayload([waText("wamid.dup", "hello again")]));
       const res = await post(raw, sign(raw));
       expect(res.statusCode).toBe(200);
+      // No new message row — it was a duplicate.
       expect(insertsInto("messages")).toHaveLength(0);
-      expect(h.enqueue).not.toHaveBeenCalled();
+      // The AI job is re-queued because the conversation is still ai_active and
+      // the original job may not have run (e.g. worker restart mid-flight).
+      expect(h.enqueue).toHaveBeenCalledOnce();
+      // No conversation window bump on duplicate.
       expect(h.state.updates.filter((u) => u.table === "conversations")).toHaveLength(0);
       expect(h.emitMessageNew).not.toHaveBeenCalled();
     });
@@ -535,7 +547,7 @@ describe("Meta Webhooks", () => {
       });
     });
 
-    it("keeps the message when media ingestion fails", async () => {
+    it("keeps the message when media ingestion fails, appends a note and escalates without calling AI", async () => {
       h.fetchWaMedia.mockRejectedValue(new Error("meta is down"));
       const raw = JSON.stringify(
         waPayload([waImage("wamid.img3", { id: "media-3", mime_type: "image/jpeg", caption: "look" })]),
@@ -545,8 +557,15 @@ describe("Meta Webhooks", () => {
       expect(res.statusCode).toBe(200);
       const msgs = insertsInto("messages");
       expect(msgs).toHaveLength(1);
-      expect(msgs[0]).toMatchObject({ content: "look", mediaUrls: [], metaMessageId: "wamid.img3" });
-      expect(h.enqueue).toHaveBeenCalledTimes(1);
+      // Content is annotated with the failure note; metadata records the failure flag.
+      expect(msgs[0]).toMatchObject({
+        content: "look\n[Photo could not be downloaded]",
+        mediaUrls: [],
+        metaMessageId: "wamid.img3",
+        metadata: expect.objectContaining({ mediaFailed: true }),
+      });
+      // AI is not queued — the conversation is escalated instead.
+      expect(h.enqueue).not.toHaveBeenCalled();
     });
   });
 
@@ -597,7 +616,8 @@ describe("Meta Webhooks", () => {
         businessId: "test-business",
         attachments: [{ type: "share", payload: { url: "https://example.com/post" } }, { type: "story_mention" }],
       });
-      expect(result).toEqual({ urls: [], kinds: [] });
+      // Non-downloadable types are not a failure — failed stays false.
+      expect(result).toEqual({ urls: [], kinds: [], failed: false });
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(h.uploadBuffer).not.toHaveBeenCalled();
     });
@@ -608,7 +628,8 @@ describe("Meta Webhooks", () => {
         businessId: "test-business",
         attachments: [{ type: "image", payload: { url: "https://lookaside.fbsbx.com/expiring.jpg" } }],
       });
-      expect(result).toEqual({ urls: [], kinds: [] });
+      // A downloadable type that fails to download sets failed: true.
+      expect(result).toEqual({ urls: [], kinds: [], failed: true });
       expect(h.uploadBuffer).not.toHaveBeenCalled();
     });
 
@@ -624,7 +645,8 @@ describe("Meta Webhooks", () => {
         businessId: "test-business",
         attachments: [{ type: "video", payload: { url: "https://lookaside.fbsbx.com/big.mp4" } }],
       });
-      expect(result).toEqual({ urls: [], kinds: [] });
+      // Oversized media is a download failure — failed: true.
+      expect(result).toEqual({ urls: [], kinds: [], failed: true });
       expect(h.uploadBuffer).not.toHaveBeenCalled();
     });
 
@@ -646,7 +668,8 @@ describe("Meta Webhooks", () => {
         businessId: "test-business",
         media: [{ kind: "image", id: "m1", mimeType: "image/jpeg" }],
       });
-      expect(result).toEqual({ urls: [], kinds: [] });
+      // Demo-mode skip is not a failure.
+      expect(result).toEqual({ urls: [], kinds: [], failed: false });
       expect(fetchSpy).not.toHaveBeenCalled();
     });
   });

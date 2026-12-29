@@ -635,6 +635,8 @@ export interface SettingsResponse {
   awayMessage?: AwayMessageSettings;
   windowAlerts?: WindowAlertSettings;
   digestSettings?: DigestSettings;
+  gstin?: string | null;
+  businessAddress?: string | null;
 }
 
 /** PATCH /settings (partial) → full SettingsResponse. */
@@ -643,6 +645,8 @@ export interface SettingsPatchRequest {
   awayMessage?: AwayMessageSettings;
   windowAlerts?: WindowAlertSettings;
   digestSettings?: DigestSettings;
+  gstin?: string | null;
+  businessAddress?: string | null;
 }
 
 export interface PauseRequest {
@@ -1422,6 +1426,7 @@ export interface DbOrder {
   urgency?: "normal" | "approaching" | "overdue";
   dispatchedAt?: ISODateString | null;
   deliveredAt?: ISODateString | null;
+  gstInvoiceNumber?: string | null;
   isDeleted: boolean;
   createdAt: ISODateString;
   updatedAt: ISODateString;

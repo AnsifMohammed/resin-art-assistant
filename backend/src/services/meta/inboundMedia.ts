@@ -47,9 +47,11 @@ export interface InstagramAttachment {
 export interface InboundMediaResult {
   urls: string[];
   kinds: InboundMediaKind[];
+  /** True when at least one downloadable media item was attempted but could not be stored. */
+  failed: boolean;
 }
 
-const EMPTY: InboundMediaResult = { urls: [], kinds: [] };
+const EMPTY: InboundMediaResult = { urls: [], kinds: [], failed: false };
 
 const EXTENSION_BY_MIME: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -223,6 +225,7 @@ export async function fetchWhatsAppInboundMedia(opts: {
   const authHeader = { Authorization: `Bearer ${token}` };
   const urls: string[] = [];
   const kinds: InboundMediaKind[] = [];
+  let anyFailed = false;
 
   for (const ref of opts.media) {
     try {
@@ -233,6 +236,7 @@ export async function fetchWhatsAppInboundMedia(opts: {
       });
       if (!lookup.ok) {
         logger.warn({ mediaId: ref.id, status: lookup.status }, "WhatsApp media lookup failed");
+        anyFailed = true;
         continue;
       }
       const meta = (await lookup.json().catch(() => null)) as
@@ -241,6 +245,7 @@ export async function fetchWhatsAppInboundMedia(opts: {
       const downloadUrl = typeof meta?.url === "string" ? meta.url : "";
       if (!downloadUrl) {
         logger.warn({ mediaId: ref.id }, "WhatsApp media lookup returned no url");
+        anyFailed = true;
         continue;
       }
 
@@ -249,7 +254,10 @@ export async function fetchWhatsAppInboundMedia(opts: {
         declaredSize: typeof meta?.file_size === "number" ? meta.file_size : undefined,
         context: { mediaId: ref.id, kind: ref.kind, channel: "whatsapp" },
       });
-      if (!file) continue;
+      if (!file) {
+        anyFailed = true;
+        continue;
+      }
 
       const stored = await storeFile(file, {
         businessId: opts.businessId,
@@ -260,13 +268,16 @@ export async function fetchWhatsAppInboundMedia(opts: {
       if (stored) {
         urls.push(stored);
         kinds.push(ref.kind);
+      } else {
+        anyFailed = true;
       }
     } catch (err) {
       logger.warn({ err, mediaId: ref.id }, "Could not ingest WhatsApp inbound media");
+      anyFailed = true;
     }
   }
 
-  return { urls, kinds };
+  return { urls, kinds, failed: anyFailed && urls.length === 0 };
 }
 
 function instagramKind(type: string | undefined): InboundMediaKind | null {
@@ -297,28 +308,39 @@ export async function fetchInstagramInboundMedia(opts: {
 
   const urls: string[] = [];
   const kinds: InboundMediaKind[] = [];
+  let anyFailed = false;
 
   for (const attachment of opts.attachments) {
     const kind = instagramKind(typeof attachment?.type === "string" ? attachment.type : undefined);
-    if (!kind) continue;
+    if (!kind) continue; // non-downloadable type (share, story_mention, etc.) — not a failure
+
     const sourceUrl = typeof attachment?.payload?.url === "string" ? attachment.payload.url : "";
-    if (!sourceUrl) continue;
+    if (!sourceUrl) {
+      anyFailed = true;
+      continue;
+    }
 
     try {
       const file = await downloadFile(sourceUrl, {
         context: { kind, channel: "instagram" },
       });
-      if (!file) continue;
+      if (!file) {
+        anyFailed = true;
+        continue;
+      }
 
       const stored = await storeFile(file, { businessId: opts.businessId, kind });
       if (stored) {
         urls.push(stored);
         kinds.push(kind);
+      } else {
+        anyFailed = true;
       }
     } catch (err) {
       logger.warn({ err, kind }, "Could not ingest Instagram inbound media");
+      anyFailed = true;
     }
   }
 
-  return { urls, kinds };
+  return { urls, kinds, failed: anyFailed && urls.length === 0 };
 }

@@ -61,10 +61,10 @@ export function applyRules(decision: AiDecision, rawText: string): AiDecision {
     };
   }
 
-  // For custom orders and other catalogue intents, missing facts means the AI
-  // should ask the customer for more details — not hand off to a human.
-  // Only escalate on missing_facts when the intent itself can't gather them.
-  const canAskForMore = AUTO_REPLY_ALLOWED_INTENTS.includes(decision.intent);
+  // Only custom_order and greeting can ask the customer for more information.
+  // price, delivery, care, and all other intents have fixed facts; if any are
+  // missing it means the question is out of scope and a human should handle it.
+  const canAskForMore = decision.intent === "custom_order" || decision.intent === "greeting";
   if (decision.missing_facts.length > 0 && !canAskForMore) {
     return {
       ...decision,

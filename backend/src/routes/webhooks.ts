@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { and, eq, gte, isNull } from "drizzle-orm";
 import { config, isInstagramLive } from "../config.ts";
 import { db } from "../db/index.ts";
-import { auditLog, channels, conversations, customers, igComments, messages } from "../db/schema.ts";
+import { auditLog, channels, conversations, customers, escalations, igComments, messages } from "../db/schema.ts";
+import { isAutomationPaused } from "../lib/conversation.ts";
 import { AppError } from "../lib/errors.ts";
 import { logger } from "../lib/logger.ts";
 import { enqueueProcessMessage } from "../queue/enqueue.ts";
@@ -23,7 +24,8 @@ import {
   listRecentMedia,
   splitInstagramText,
 } from "../services/meta/instagram.ts";
-import { emitConversationUpdated, emitIgCommentNew, emitMessageNew } from "../realtime/events.ts";
+import { emitConversationUpdated, emitEscalationNew, emitIgCommentNew, emitMessageNew } from "../realtime/events.ts";
+import { notifyEscalation } from "../services/notify.ts";
 import {
   digitsOnly,
   isWebhookRequestAuthorized,
@@ -101,6 +103,12 @@ interface InboundCustomerMessage {
   text: string;
   /** Permanent (Cloudinary) URLs for any photo/video/audio/document sent with the message. */
   mediaUrls?: string[] | undefined;
+  /**
+   * True when the message had a media attachment but it could not be downloaded.
+   * The message will be stored with a note in the content and escalated without
+   * calling the AI pipeline.
+   */
+  mediaFailed?: boolean | undefined;
   metaMessageId: string | undefined;
   metadata?: Record<string, unknown> | undefined;
 }
@@ -174,6 +182,13 @@ async function handleCustomerMessage(m: InboundCustomerMessage): Promise<void> {
   }
   if (!conv) throw new Error("Could not resolve conversation");
 
+  // When the media attachment could not be downloaded, annotate the content and
+  // set the mediaFailed flag in metadata so the inbox can render an indicator.
+  const storedContent = m.mediaFailed
+    ? (m.text ? `${m.text}\n[Photo could not be downloaded]` : "[Photo could not be downloaded]")
+    : m.text;
+  const storedMetadata = m.mediaFailed ? { ...(m.metadata ?? {}), mediaFailed: true } : (m.metadata ?? {});
+
   // Duplicate prevention: the unique index on meta_message_id makes this atomic.
   const [inserted] = await db
     .insert(messages)
@@ -182,17 +197,22 @@ async function handleCustomerMessage(m: InboundCustomerMessage): Promise<void> {
       businessId: config.BUSINESS_ID,
       direction: "inbound",
       senderType: "customer",
-      content: m.text,
+      content: storedContent,
       mediaUrls: m.mediaUrls ?? [],
       metaMessageId: m.metaMessageId,
       deliveryStatus: "delivered",
-      metadata: m.metadata ?? {},
+      metadata: storedMetadata,
     })
     .onConflictDoNothing()
     .returning();
 
   if (!inserted) {
     logger.info({ metaMessageId: m.metaMessageId }, "Duplicate Meta message ignored");
+    // Re-queue AI processing if the conversation is still ai_active — the original
+    // job may have been dropped before it ran (e.g. worker restart mid-flight).
+    if (conv.state === "ai_active") {
+      await enqueueProcessMessage({ conversationId: conv.id, businessId: config.BUSINESS_ID });
+    }
     return;
   }
 
@@ -221,6 +241,26 @@ async function handleCustomerMessage(m: InboundCustomerMessage): Promise<void> {
   });
   if (optAction) {
     logger.info({ messageId: inserted.id, conversationId: conv.id, optAction }, "Opt keyword handled; AI skipped");
+    return;
+  }
+
+  // When media download failed, escalate directly without calling the AI pipeline.
+  // The AI cannot act on a photo it never saw, and asking the customer to resend
+  // before a human reviews is a poor experience.
+  if (m.mediaFailed && conv.state === "ai_active") {
+    if (await isAutomationPaused(config.BUSINESS_ID)) {
+      logger.info({ conversationId: conv.id }, "Media failure escalation skipped: automation paused");
+    } else {
+      const customerDisplayName = m.customerName || m.handleOrPhone;
+      await escalateMediaFailed({
+        businessId: config.BUSINESS_ID,
+        conversationId: conv.id,
+        convTag: conv.tag ?? null,
+        customerName: customerDisplayName,
+        lastMessage: storedContent,
+        messageId: inserted.id,
+      });
+    }
     return;
   }
 
@@ -613,6 +653,7 @@ async function processWhatsApp(body: any): Promise<void> {
           const mediaRef = extractWhatsAppMedia(msg);
           let mediaUrls: string[] = [];
           let mediaKinds: InboundMediaKind[] = [];
+          let mediaFailed = false;
           if (mediaRef) {
             if (!text) {
               const caption = msg?.[mediaRef.kind]?.caption;
@@ -625,8 +666,10 @@ async function processWhatsApp(body: any): Promise<void> {
               });
               mediaUrls = media.urls;
               mediaKinds = media.kinds;
+              mediaFailed = media.failed;
             } catch (mediaErr) {
               logger.error({ mediaErr, metaMessageId }, "Inbound WhatsApp media failed; storing the message without it");
+              mediaFailed = true;
             }
           }
 
@@ -638,6 +681,7 @@ async function processWhatsApp(body: any): Promise<void> {
             customerName: contact?.profile?.name || from,
             text,
             mediaUrls,
+            mediaFailed: mediaFailed || undefined,
             metaMessageId,
             metadata: mediaKinds.length > 0 ? { ...(metadata ?? {}), mediaTypes: mediaKinds } : metadata,
           });
@@ -697,12 +741,13 @@ async function processInstagram(body: any): Promise<void> {
         // Instagram attachment URLs expire, so the bytes are copied to our own
         // storage before the message row is written.
         const attachments = Array.isArray(message?.attachments) ? message.attachments : [];
-        let media: { urls: string[]; kinds: InboundMediaKind[] } = { urls: [], kinds: [] };
+        let media: { urls: string[]; kinds: InboundMediaKind[]; failed: boolean } = { urls: [], kinds: [], failed: false };
         if (attachments.length > 0) {
           try {
             media = await fetchInstagramInboundMedia({ businessId: config.BUSINESS_ID, attachments });
           } catch (mediaErr) {
             logger.error({ mediaErr, metaMessageId }, "Inbound Instagram media failed; storing the message without it");
+            media = { urls: [], kinds: [], failed: true };
           }
         }
 
@@ -713,6 +758,7 @@ async function processInstagram(body: any): Promise<void> {
           customerName: senderId,
           text,
           mediaUrls: media.urls,
+          mediaFailed: media.failed || undefined,
           metaMessageId,
           metadata: media.kinds.length > 0 ? { ...(metadata ?? {}), mediaTypes: media.kinds } : metadata,
         });
@@ -834,6 +880,117 @@ async function processInstagram(body: any): Promise<void> {
 }
 
 /**
+ * Classify an error as infrastructure/temporary (DB connection lost, network
+ * refused) vs. bad-data/permanent (parse failure, missing field).
+ * Temporary errors should propagate so Meta retries; permanent ones are ACK'd.
+ */
+function isTemporaryError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null | undefined;
+  if (!e || typeof e !== "object") return false;
+  // PostgreSQL connection/infrastructure error classes (08, 53, 57).
+  if (typeof e.code === "string") {
+    if (e.code.startsWith("08") || e.code === "53300" || e.code === "57014") return true;
+  }
+  // Node.js network errors
+  if (err instanceof Error) {
+    const msg = err.message.toLowerCase();
+    if (msg.includes("econnrefused") || msg.includes("econnreset") || msg.includes("etimedout")) return true;
+  }
+  return false;
+}
+
+/**
+ * Minimal inline escalation for the media-download-failed path. Atomically
+ * moves the conversation to escalated, records the escalation and emits events.
+ * Never throws; logs failures internally.
+ */
+async function escalateMediaFailed(opts: {
+  businessId: string;
+  conversationId: string;
+  convTag: string | null;
+  customerName: string;
+  lastMessage: string;
+  messageId: string;
+}): Promise<void> {
+  const { businessId, conversationId, convTag, customerName, lastMessage, messageId } = opts;
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(conversations)
+        .set({ state: "escalated" })
+        .where(
+          and(
+            eq(conversations.id, conversationId),
+            eq(conversations.businessId, businessId),
+            eq(conversations.state, "ai_active"),
+          ),
+        )
+        .returning({ id: conversations.id });
+
+      if (!claimed) return null;
+
+      let [escalationRow] = await tx
+        .insert(escalations)
+        .values({
+          businessId,
+          conversationId,
+          reason: "missing_facts" as const,
+          assignedToUserId: null,
+          alertedAt: new Date(),
+        })
+        .onConflictDoNothing()
+        .returning();
+
+      if (!escalationRow) {
+        [escalationRow] = await tx
+          .select()
+          .from(escalations)
+          .where(and(eq(escalations.conversationId, conversationId), isNull(escalations.resolvedAt)));
+      }
+
+      await tx.insert(auditLog).values({
+        businessId,
+        actorType: "system",
+        action: "escalation_created",
+        conversationId,
+        details: {
+          reason: "missing_facts",
+          fromState: "ai_active",
+          toState: "escalated",
+          messageId,
+          trigger: "media_download_failed",
+        },
+      });
+
+      return { escalationId: escalationRow?.id ?? null };
+    });
+
+    if (!result) {
+      logger.info({ conversationId }, "Media failure escalation aborted: conversation no longer ai_active");
+      return;
+    }
+
+    if (result.escalationId) {
+      emitEscalationNew(businessId, {
+        escalationId: result.escalationId,
+        conversationId,
+        reason: "missing_facts",
+        customerName,
+      });
+    }
+    emitConversationUpdated(businessId, { conversationId, state: "escalated", tag: convTag });
+
+    try {
+      await notifyEscalation({ businessId, conversationId, reason: "missing_facts", customerName, lastMessage });
+    } catch (notifyErr) {
+      logger.error({ notifyErr, conversationId }, "Failed to notify media failure escalation");
+    }
+  } catch (err) {
+    logger.error({ err, conversationId }, "escalateMediaFailed: DB transaction failed");
+  }
+}
+
+/**
  * Registered with app.register (no fastify-plugin), so the raw-body JSON parser
  * below is scoped to these routes only; other routes keep Fastify's default parser.
  */
@@ -882,7 +1039,14 @@ export const webhookRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
         await processInstagram(body);
       }
     } catch (err) {
-      logger.error({ err }, "Error processing Meta webhook event");
+      if (isTemporaryError(err)) {
+        // Infrastructure failure (DB down, network outage). Let Fastify return 5xx
+        // so Meta retries the delivery after a back-off.
+        logger.error({ err }, "Temporary error processing Meta webhook; letting Meta retry");
+        throw err;
+      }
+      // Bad-data or parse errors — no point retrying. Acknowledge so Meta stops.
+      logger.error({ err }, "Permanent error processing Meta webhook event; acknowledged to prevent retry");
     }
 
     // Meta expects a 200 to avoid repeated retries.

@@ -79,10 +79,32 @@ export function selectBatch(
   allMessages: MessageRow[],
   processedMessageIds: Set<string>,
 ): { batch: MessageRow[]; history: MessageRow[] } {
+  // Build an O(1) index so we can resolve inReplyTo references without scanning.
+  const idxById = new Map<string, number>(allMessages.map((m, i) => [m.id, i]));
+
   let boundary = -1;
   allMessages.forEach((m, i) => {
+    if (processedMessageIds.has(m.id)) {
+      boundary = Math.max(boundary, i);
+      return;
+    }
     // A broadcast is not a reply, so it must not hide customer messages sent just before it.
-    if ((m.direction === "outbound" && !isBroadcast(m)) || processedMessageIds.has(m.id)) boundary = i;
+    if (m.direction === "outbound" && !isBroadcast(m)) {
+      // When the outbound records which inbound it answered (inReplyTo), use that
+      // inbound's position as the boundary rather than the outbound's own position.
+      // This matters when inbound messages arrive (and are stored) after the AI
+      // started processing but before the outbound is committed: those messages end
+      // up with earlier timestamps than the outbound and would otherwise be missed.
+      const meta = (m.metadata as { inReplyTo?: string } | null);
+      if (meta?.inReplyTo) {
+        const refIdx = idxById.get(meta.inReplyTo);
+        if (refIdx !== undefined) {
+          boundary = Math.max(boundary, refIdx);
+          return;
+        }
+      }
+      boundary = Math.max(boundary, i);
+    }
   });
 
   const after = allMessages.slice(boundary + 1);
@@ -400,7 +422,12 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
     customOptions?: string[] | undefined;
   }> = [];
 
-  if (decision.send_catalogue) {
+  // Don't re-send a product card if one was already shared in this conversation.
+  const catalogueAlreadySent = allMessages.some(
+    (m) => m.direction === "outbound" && Array.isArray((m.metadata as any)?.productIds) && ((m.metadata as any).productIds as string[]).length > 0,
+  );
+
+  if (decision.send_catalogue && !catalogueAlreadySent) {
     let matchedProducts: Array<typeof products.$inferSelect> = [];
     const slugs = Array.isArray(decision.catalogue_product_slugs)
       ? decision.catalogue_product_slugs.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
@@ -500,13 +527,17 @@ async function runPipeline(params: ProcessMessageParams, outcome: PipelineOutcom
 
     if (!claimed) return null;
 
+    // Record which inbound message this reply answers. selectBatch uses this to
+    // find the correct boundary when inbound messages arrive concurrently with
+    // the AI job and end up stored before the outbound by timestamp.
     const msgMetadata: Record<string, unknown> = interactiveProducts.length > 0
       ? {
           kind: "catalogue_share",
           productIds: interactiveProducts.map((p) => p.id),
           products: interactiveProducts,
+          inReplyTo: latestInbound.id,
         }
-      : {};
+      : { inReplyTo: latestInbound.id };
 
     const [outboundMsg] = await tx
       .insert(messages)

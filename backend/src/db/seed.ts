@@ -120,6 +120,17 @@ const TEMPLATES: TemplateSeed[] = [
 ];
 
 async function seed() {
+  // Bug 4.1: refuse to run with hardcoded passwords; require explicit env vars.
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const staffPassword = process.env.SEED_STAFF_PASSWORD;
+
+  if (!adminPassword || !staffPassword) {
+    throw new Error(
+      "SEED_ADMIN_PASSWORD and SEED_STAFF_PASSWORD must be set in the environment before running the seed. " +
+        "Refusing to seed with hardcoded default passwords.",
+    );
+  }
+
   const businessId = config.BUSINESS_ID;
 
   await db
@@ -134,14 +145,21 @@ async function seed() {
         businessId,
         name: "Asha",
         email: "asha@asharesins.com",
-        passwordHash: await hash("changeme123"),
+        passwordHash: await hash(adminPassword),
+        role: "admin",
+      },
+      {
+        businessId,
+        name: "Ansif",
+        email: "ansif@squashapps.com",
+        passwordHash: await hash(adminPassword),
         role: "admin",
       },
       {
         businessId,
         name: "Priya",
         email: "priya@asharesins.com",
-        passwordHash: await hash("staffpass123"),
+        passwordHash: await hash(staffPassword),
         role: "staff",
       },
     ])
@@ -150,16 +168,11 @@ async function seed() {
   const kbRaw = JSON.parse(readFileSync(KB_PATH, "utf-8"));
   const { products: rawProducts, ...kbDataWithoutProducts } = kbRaw;
 
+  // Bug 4.2: use onConflictDoNothing so running seed twice never overwrites live KB edits.
   await db
     .insert(knowledgeBase)
     .values({ businessId, data: kbDataWithoutProducts })
-    .onConflictDoUpdate({
-      target: [knowledgeBase.businessId],
-      set: {
-        data: kbDataWithoutProducts,
-        updatedAt: new Date(),
-      },
-    });
+    .onConflictDoNothing();
 
   // Unique on (business_id, name): existing templates are left untouched.
   await db

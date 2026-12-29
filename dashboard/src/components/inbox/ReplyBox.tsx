@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ChangeEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ChangeEvent } from "react";
 import { AlertTriangle, FileText, Film, Loader2, Package, Paperclip, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { uploadMedia } from "../../api/media.ts";
@@ -76,6 +76,11 @@ export function ReplyBox({
   const inputId = useId();
   const warningId = `${inputId}-warning`;
   const trimmed = text.trim();
+  // On touch/mobile devices (no hover), Enter should insert a newline rather than send.
+  const isTouch = useMemo(
+    () => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches,
+    [],
+  );
   const textDisabled = disabled || windowClosed;
 
   const isUploadingAny = attachments.some((a) => a.isUploading);
@@ -159,7 +164,7 @@ export function ReplyBox({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch) {
       e.preventDefault();
       void submit();
     }
@@ -357,7 +362,7 @@ export function ReplyBox({
 
           {/* Right Controls (Hint + Send Button) */}
           <div className="flex shrink-0 items-center gap-2 ml-auto">
-            <span className="hidden text-11 text-text-muted xl:inline">Enter to send · Shift+Enter new line</span>
+            <span className="hidden text-11 text-text-muted xl:inline">{isTouch ? "Shift+Enter new line" : "Enter to send · Shift+Enter new line"}</span>
             <button
               type="submit"
               disabled={!hasContent || textDisabled || sending || isUploadingAny}

@@ -84,8 +84,19 @@ export async function ensureCustomerAnswered(params: EnsureCustomerAnsweredParam
     // Any outbound after the customer's last message counts as answered — including
     // one that failed to send. A failed send means the channel is down, so a second
     // message would fail too; that case belongs to alerting, not here.
+    // Exception: if the outbound carries inReplyTo pointing at a different (earlier)
+    // inbound, it answered that specific message, not the latest one, so the latest
+    // inbound is still unanswered.
     const lastOutbound = recent.find((m) => m.direction === "outbound");
-    if (lastOutbound && lastOutbound.createdAt >= lastInbound.createdAt) return false;
+    if (lastOutbound && lastOutbound.createdAt >= lastInbound.createdAt) {
+      const outMeta = (lastOutbound.metadata as { inReplyTo?: string } | null);
+      if (outMeta?.inReplyTo && outMeta.inReplyTo !== lastInbound.id) {
+        // The outbound answered an earlier inbound; the latest customer message
+        // has not been replied to — fall through to send the fallback.
+      } else {
+        return false;
+      }
+    }
 
     const lastFallback = recent.find((m) => m.direction === "outbound" && isFallback(m));
     if (lastFallback && Date.now() - lastFallback.createdAt.getTime() < FALLBACK_COOLDOWN_MS) {

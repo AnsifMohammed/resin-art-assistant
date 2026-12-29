@@ -29,6 +29,7 @@ const DEFAULTS = {
   businessHours: { enabled: false, open: "09:00", close: "21:00", days: ALL_DAYS },
   awayMessage: { enabled: false, text: "Hi! We're closed right now 🌙 We'll reply as soon as we're back." },
   windowAlerts: { enabled: false, thresholdMinutes: 120, target: "push" },
+  digestSettings: { enabled: true, intervalHours: 4, skipIfEmpty: true, quietHoursEnabled: false, quietStart: "22:00", quietEnd: "07:00" },
 };
 
 let app: any;
@@ -69,6 +70,8 @@ describe("GET /settings", () => {
       paused: true,
       channels: [{ id: "chan-wa", type: "whatsapp", identifier: "123", status: "active", tokenExpiresAt: null }],
       ...DEFAULTS,
+      gstin: null,
+      businessAddress: null,
     });
   });
 
@@ -110,6 +113,9 @@ describe("PATCH /settings", () => {
       businessHours: { enabled: true, open: "10:00", close: "19:00", days: ["mon", "fri"] },
       awayMessage: DEFAULTS.awayMessage,
       windowAlerts: { enabled: false, thresholdMinutes: 60, target: "push" },
+      digestSettings: DEFAULTS.digestSettings,
+      gstin: null,
+      businessAddress: null,
     });
 
     const [update] = fake.queries.filter((q) => q.op === "update" && q.table === "businesses");

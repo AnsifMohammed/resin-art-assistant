@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
   Plus,
@@ -177,6 +177,12 @@ export default function IGCommentsPage() {
   const [manualMode, setManualMode] = useState<"public" | "dm" | "both">("public");
   const [manualPublicText, setManualPublicText] = useState("");
   const [manualDmText, setManualDmText] = useState("");
+
+  // Clear draft text when switching between comments to prevent cross-comment bleed.
+  useEffect(() => {
+    setManualPublicText("");
+    setManualDmText("");
+  }, [selectedCommentId]);
 
   // Rule SlideOver (Add / Edit)
   const [isRuleSlideOverOpen, setIsRuleSlideOverOpen] = useState(false);

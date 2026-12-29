@@ -1,40 +1,51 @@
 import { useState } from "react";
-import { FileText, Loader2 } from "lucide-react";
+import { FileText, Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "../../lib/cn.ts";
 import { Modal } from "../ui/Modal.tsx";
+import { api } from "../../api/client.ts";
 import type { DbOrder } from "../../types/index.ts";
 
 interface InvoiceButtonProps {
   order: DbOrder;
   businessName?: string;
-  upiId?: string;
+  businessSettings?: { gstin?: string | null; address?: string | null };
+  upiId?: string | null;
   className?: string;
 }
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
-export function InvoiceButton({ order, businessName, upiId, className }: InvoiceButtonProps) {
+export function InvoiceButton({ order, businessName, businessSettings, upiId, className }: InvoiceButtonProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [invoiceMode, setInvoiceMode] = useState<"normal" | "gst">(
-    order.invoiceType === "gst" ? "gst" : "normal",
-  );
 
-  // Mirrors the derivation in InvoiceDocument so the dialog and the PDF agree.
   const totalAmount = Number(order.totalAmount ?? 0);
   const totalPaid = order.paymentSummary?.totalPaid ?? 0;
   const balanceDue = order.paymentSummary?.balanceDue ?? Math.max(0, totalAmount - totalPaid);
   const fullyPaid = balanceDue === 0 && totalPaid > 0;
+  const isGstOrder = order.invoiceType === "gst";
+
+  const missingGstin = isGstOrder && fullyPaid && !businessSettings?.gstin;
 
   const confirmDescription = fullyPaid
-    ? `Order ${order.orderNo} is fully paid (${inr(totalAmount)}). Choose Normal Invoice or GST Invoice below.`
-    : `Payment is not cleared yet (${inr(balanceDue)} balance due out of ${inr(totalAmount)}). Generating a Purchase Order — Invoice unlocks once full payment is cleared.`;
+    ? isGstOrder
+      ? `Generate GST Tax Invoice for Order ${order.orderNo} (${inr(totalAmount)}).`
+      : `Generate Normal Invoice for Order ${order.orderNo} (${inr(totalAmount)}).`
+    : `Payment not cleared yet (${inr(balanceDue)} balance due). Generating a Purchase Order instead.`;
 
   const handleGenerate = async () => {
     setConfirmOpen(false);
     setIsGenerating(true);
     try {
+      let gstInvoiceNumber = order.gstInvoiceNumber ?? undefined;
+
+      // Assign GST invoice number if needed
+      if (isGstOrder && fullyPaid && !gstInvoiceNumber) {
+        const res = await api.post<{ gstInvoiceNumber: string }>(`/orders/${order.id}/gst-invoice-number`);
+        gstInvoiceNumber = res.gstInvoiceNumber;
+      }
+
       const [{ pdf }, { InvoiceDocument }] = await Promise.all([
         import("@react-pdf/renderer"),
         import("./InvoiceDocument.tsx"),
@@ -44,8 +55,10 @@ export function InvoiceButton({ order, businessName, upiId, className }: Invoice
         <InvoiceDocument
           order={order}
           businessName={businessName ?? "Saba Art"}
-          upiId={upiId ?? "sabaart@upi"}
-          invoiceMode={fullyPaid ? invoiceMode : "normal"}
+          {...(businessSettings !== undefined && { businessSettings })}
+          upiId={upiId ?? null}
+          invoiceMode={fullyPaid ? (isGstOrder ? "gst" : "normal") : "normal"}
+          {...(gstInvoiceNumber !== undefined && { gstInvoiceNumber })}
         />
       ).toBlob();
       const url = URL.createObjectURL(blob);
@@ -72,7 +85,7 @@ export function InvoiceButton({ order, businessName, upiId, className }: Invoice
             : "bg-surface-muted border-border text-text hover:bg-surface",
           className,
         )}
-        title={fullyPaid ? "Payment cleared — generate Invoice" : "Payment pending — generate Purchase Order"}
+        title={fullyPaid ? `Generate ${isGstOrder ? "GST Tax Invoice" : "Invoice"}` : "Payment pending — generate Purchase Order"}
       >
         {isGenerating ? (
           <>
@@ -82,7 +95,7 @@ export function InvoiceButton({ order, businessName, upiId, className }: Invoice
         ) : (
           <>
             <FileText className="w-3.5 h-3.5" />
-            {fullyPaid ? "Invoice" : "Purchase Order"}
+            {fullyPaid ? (isGstOrder ? "GST Invoice" : "Invoice") : "Purchase Order"}
           </>
         )}
       </button>
@@ -90,42 +103,17 @@ export function InvoiceButton({ order, businessName, upiId, className }: Invoice
       <Modal
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
-        title={fullyPaid ? "Generate Invoice" : "Generate Purchase Order"}
+        title={fullyPaid ? (isGstOrder ? "Generate GST Tax Invoice" : "Generate Invoice") : "Generate Purchase Order"}
         description={confirmDescription}
         className="sm:max-w-md bg-surface text-text border border-border"
       >
         <div className="p-5 space-y-4">
-          {fullyPaid && (
-            <div className="space-y-1.5">
-              <p className="text-11 font-semibold uppercase tracking-wider text-text-muted">
-                Invoice Format
+          {missingGstin && (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="text-12">
+                Your shop GSTIN is not set. Go to <strong>Settings → Business Info</strong> to add it before generating a GST invoice.
               </p>
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-muted p-1">
-                <button
-                  type="button"
-                  onClick={() => setInvoiceMode("normal")}
-                  className={cn(
-                    "flex-1 rounded-md px-3 py-2 text-12 font-semibold transition-colors cursor-pointer",
-                    invoiceMode === "normal"
-                      ? "bg-surface text-text shadow-xs border border-border"
-                      : "text-text-muted hover:text-text",
-                  )}
-                >
-                  Normal Invoice
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInvoiceMode("gst")}
-                  className={cn(
-                    "flex-1 rounded-md px-3 py-2 text-12 font-semibold transition-colors cursor-pointer",
-                    invoiceMode === "gst"
-                      ? "bg-primary text-primary-foreground shadow-xs"
-                      : "text-text-muted hover:text-text",
-                  )}
-                >
-                  GST Invoice
-                </button>
-              </div>
             </div>
           )}
 
@@ -140,13 +128,14 @@ export function InvoiceButton({ order, businessName, upiId, className }: Invoice
             <button
               type="button"
               onClick={() => void handleGenerate()}
+              disabled={missingGstin}
               className={cn(
-                "px-3.5 py-1.5 rounded-lg text-12 font-semibold text-white cursor-pointer",
-                fullyPaid ? "bg-emerald-600 hover:bg-emerald-700" : "bg-primary hover:bg-amber-600",
+                "px-3.5 py-1.5 rounded-lg text-12 font-semibold text-white cursor-pointer disabled:opacity-50",
+                fullyPaid ? "bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-600" : "bg-primary hover:bg-amber-600",
               )}
             >
               {fullyPaid
-                ? `Generate ${invoiceMode === "gst" ? "GST " : ""}Invoice`
+                ? (isGstOrder ? "Generate GST Invoice" : "Generate Invoice")
                 : "Generate Purchase Order"}
             </button>
           </div>

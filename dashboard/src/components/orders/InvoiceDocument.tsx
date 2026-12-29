@@ -6,8 +6,10 @@ import { LOGO_BASE64 } from "./logoBase64.ts";
 interface InvoiceDocumentProps {
   order: DbOrder;
   businessName: string;
-  upiId: string;
+  upiId?: string | null;
   invoiceMode?: "gst" | "normal";
+  businessSettings?: { gstin?: string | null; address?: string | null };
+  gstInvoiceNumber?: string;
 }
 
 const C = {
@@ -456,7 +458,7 @@ function ItemRow({ item, index }: { item: DbOrderItem; index: number }) {
   );
 }
 
-export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: InvoiceDocumentProps) {
+export function InvoiceDocument({ order, businessName, upiId, invoiceMode, businessSettings, gstInvoiceNumber }: InvoiceDocumentProps) {
   const subtotal    = Number(order.subtotal ?? 0);
   const delivery    = Number(order.deliveryCharge ?? 0);
   const discount    = Number(order.discountAmount ?? 0);
@@ -470,9 +472,15 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
   const docTitle    = !fullyPaid ? "PURCHASE ORDER" : isGst ? "TAX INVOICE" : "INVOICE";
   const docLabel    = !fullyPaid ? "PURCHASE ORDER DETAILS" : isGst ? "GST INVOICE DETAILS" : "INVOICE DETAILS";
   const docNoLabel  = !fullyPaid ? "PO No" : "Invoice No";
+  const docNo       = isGst && gstInvoiceNumber ? gstInvoiceNumber : `#${order.orderNo}`;
   const dateStr     = dayjs(order.createdAt).format("DD MMM YYYY");
   const channel     = order.channel === "instagram" ? "Instagram" : "WhatsApp";
   const fulfillment = order.fulfillmentType === "pickup" ? "Studio Pickup" : "Delivery";
+
+  // GST split: same state (Tamil Nadu) = CGST + SGST, else IGST
+  const addr = (order.shippingAddress ?? "").toLowerCase();
+  const isSameState = addr.includes("tamil nadu") || addr.includes("tamilnadu") || addr.includes(" tn ") || addr.endsWith(" tn") || addr.includes(", tn,");
+  const halfGst = gstAmount / 2;
 
   const statusDelivered = order.status === "delivered";
 
@@ -492,7 +500,7 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
           </View>
           <View style={styles.headerRight}>
             <Text style={[styles.invoiceWord, !fullyPaid ? { fontSize: 22 } : {}]}>{docTitle}</Text>
-            <Text style={styles.invoiceNum}>#{order.orderNo}</Text>
+            <Text style={styles.invoiceNum}>{docNo}</Text>
             <Text style={styles.invoiceDate}>{dateStr}</Text>
           </View>
         </View>
@@ -520,9 +528,21 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
           </View>
           <View style={styles.invoiceDetailsCol}>
             <Text style={styles.metaLabel}>{docLabel}</Text>
+            {isGst && businessSettings?.gstin ? (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Seller GSTIN</Text>
+                <Text style={styles.detailValue}>{businessSettings.gstin}</Text>
+              </View>
+            ) : null}
+            {isGst && businessSettings?.address ? (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Business Address</Text>
+                <Text style={[styles.detailValue, { maxWidth: 180 }]}>{businessSettings.address}</Text>
+              </View>
+            ) : null}
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>{docNoLabel}</Text>
-              <Text style={styles.detailValue}>#{order.orderNo}</Text>
+              <Text style={styles.detailValue}>{docNo}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Fulfillment</Text>
@@ -572,14 +592,18 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
           <View style={styles.totalsPaymentRow}>
             <View style={styles.paymentBox}>
               <Text style={styles.paymentBoxLabel}>PAYMENT INSTRUCTIONS</Text>
-              <View style={styles.paymentRow}>
-                <Text style={styles.paymentRowLabel}>UPI ID</Text>
-                <Text style={styles.paymentRowValue}>{upiId}</Text>
-              </View>
-              <View style={styles.paymentRow}>
-                <Text style={styles.paymentRowLabel}>GPay / PhonePe</Text>
-                <Text style={styles.paymentRowValue}>{upiId}</Text>
-              </View>
+              {upiId ? (
+                <>
+                  <View style={styles.paymentRow}>
+                    <Text style={styles.paymentRowLabel}>UPI ID</Text>
+                    <Text style={styles.paymentRowValue}>{upiId}</Text>
+                  </View>
+                  <View style={styles.paymentRow}>
+                    <Text style={styles.paymentRowLabel}>GPay / PhonePe</Text>
+                    <Text style={styles.paymentRowValue}>{upiId}</Text>
+                  </View>
+                </>
+              ) : null}
               <View style={styles.paymentRow}>
                 <Text style={styles.paymentRowLabel}>Bank Transfer</Text>
                 <Text style={styles.paymentRowValue}>On request</Text>
@@ -588,9 +612,11 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
                 <Text style={styles.paymentRowLabel}>Advance</Text>
                 <Text style={styles.paymentRowValue}>50% to confirm order</Text>
               </View>
-              <View style={styles.upiScanHint}>
-                <Text style={styles.upiScanHintText}>Scan any UPI app and pay to {upiId}</Text>
-              </View>
+              {upiId ? (
+                <View style={styles.upiScanHint}>
+                  <Text style={styles.upiScanHintText}>Scan any UPI app and pay to {upiId}</Text>
+                </View>
+              ) : null}
             </View>
 
             <View style={styles.totalsBox}>
@@ -611,14 +637,29 @@ export function InvoiceDocument({ order, businessName, upiId, invoiceMode }: Inv
                     <Text style={styles.totalLineValueAmber}>-{rs(discount)}</Text>
                   </View>
                 )}
-                {isGst && (
+                {isGst && gstAmount > 0 && (
+                  isSameState ? (
+                    <>
+                      <View style={styles.totalLine}>
+                        <Text style={styles.totalLineLabel}>CGST ({gstRate / 2}%)</Text>
+                        <Text style={styles.totalLineValue}>{rs(halfGst)}</Text>
+                      </View>
+                      <View style={styles.totalLine}>
+                        <Text style={styles.totalLineLabel}>SGST ({gstRate / 2}%)</Text>
+                        <Text style={styles.totalLineValue}>{rs(halfGst)}</Text>
+                      </View>
+                    </>
+                  ) : (
+                    <View style={styles.totalLine}>
+                      <Text style={styles.totalLineLabel}>IGST ({gstRate}%)</Text>
+                      <Text style={styles.totalLineValue}>{rs(gstAmount)}</Text>
+                    </View>
+                  )
+                )}
+                {isGst && gstAmount === 0 && (
                   <View style={styles.totalLine}>
-                    <Text style={styles.totalLineLabel}>
-                      GST ({gstRate > 0 ? `${gstRate}%` : "Included"})
-                    </Text>
-                    <Text style={styles.totalLineValue}>
-                      {gstAmount > 0 ? rs(gstAmount) : "As applicable"}
-                    </Text>
+                    <Text style={styles.totalLineLabel}>GST</Text>
+                    <Text style={styles.totalLineValue}>As applicable</Text>
                   </View>
                 )}
               </View>

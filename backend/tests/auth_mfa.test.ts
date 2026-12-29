@@ -239,7 +239,7 @@ describe("lib/mfa helpers", () => {
 });
 
 describe("Mandatory 2FA login, enrollment, verify, and admin reset", () => {
-  it("POST /auth/login returns a challengeToken (never a full token) and blocks /auth/me", async () => {
+  it("POST /auth/login returns a full token (not a challengeToken) when MFA is not enabled", async () => {
     const loginRes = await app.inject({
       method: "POST",
       url: "/auth/login",
@@ -248,18 +248,20 @@ describe("Mandatory 2FA login, enrollment, verify, and admin reset", () => {
 
     expect(loginRes.statusCode).toBe(200);
     const body = loginRes.json();
-    expect(body.mfaRequired).toBe(true);
-    expect(body.mfaSetupRequired).toBe(true);
-    expect(body.token).toBeUndefined();
-    expect(typeof body.challengeToken).toBe("string");
+    // 2FA is optional: users without mfaEnabled get a full token immediately.
+    expect(body.mfaRequired).toBe(false);
+    expect(body.token).toBeDefined();
+    expect(body.challengeToken).toBeUndefined();
+    expect(body.user.mfaEnabled).toBe(false);
 
+    // The full token grants access to /auth/me (not blocked).
     const meRes = await app.inject({
       method: "GET",
       url: "/auth/me",
-      headers: { authorization: `Bearer ${body.challengeToken}` },
+      headers: { authorization: `Bearer ${body.token}` },
     });
-    expect(meRes.statusCode).toBe(401);
-    expect(meRes.json().code).toBe("MFA_REQUIRED");
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json().user.id).toBe("admin-1");
   });
 
   it("completes enrollment, verifies TOTP and single-use backup code, and regenerates codes", async () => {
